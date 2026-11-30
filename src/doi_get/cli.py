@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import logging
 import sys
 from collections.abc import Sequence
@@ -11,11 +12,26 @@ from typing import NoReturn
 import httpx
 
 from . import __version__
+from .auth.credentials import (
+    ENV_ID,
+    ENV_PASSWORD,
+    SOURCE_LABELS,
+    CredentialError,
+    Source,
+    clear_credentials,
+    env_has_credentials,
+    find_credentials,
+    store_credentials,
+)
+from .auth.library import DEFAULT_TIMEOUT, LibraryClient, LibraryError
+from .auth.session import NO_CREDENTIALS, SAVED_LABELS, TokenStore, check_saved, login_and_save
 from .config import CAMPUS_LABELS, CAMPUSES, Config, ConfigError, load_config
 from .fetch.http import make_client
+from .fetch.ratelimit import RateLimiter
+from .institution import InstitutionError, load_institution
 from .openaccess import UnpaywallFinder
-from .pipeline import Stages, run
-from .redact import RedactFilter
+from .pipeline import Stages, StageVerdict, run
+from .redact import RedactFilter, redact
 from .resolve import CrossrefResolver
 from .verdict import Code, Result, exit_code, render_text, to_json
 
@@ -111,19 +127,83 @@ def _utf8_stdout() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
 
 
-def _not_implemented(what: str) -> int:
-    print(f"{what}: 아직 구현되지 않았습니다.", file=sys.stderr)
-    return 1
+def _http_client() -> httpx.Client:
+    """인증 명령이 쓰는 HTTP 클라이언트. 시험에서 바꿔 끼운다."""
+    return httpx.Client(timeout=DEFAULT_TIMEOUT)
 
 
 def _cmd_login(argv: Sequence[str]) -> int:
     build_login_parser().parse_args(argv)
-    return _not_implemented("doi-get login")
+    setup_logging(False)
+    try:
+        config = load_config()
+        inst = load_institution(config.campus_order[0])
+    except (ConfigError, InstitutionError) as e:
+        print(f"설정 오류: {e}", file=sys.stderr)
+        return 1
+
+    creds = find_credentials()
+    if creds is None:
+        print(f"자격증명: {SOURCE_LABELS[Source.NONE]}")
+    else:
+        print(f"자격증명: {SOURCE_LABELS[creds.source]}")
+
+    store = TokenStore()
+    with _http_client() as client:
+        library = LibraryClient(inst, client=client, limiter=RateLimiter(config.request_interval))
+        try:
+            saved, token = check_saved(library, store)
+            print(f"저장한 세션: {SAVED_LABELS[saved]}")
+            if token is not None:
+                print("로그인: 됨 (저장한 세션을 씁니다)")
+                return 0
+            if creds is None:
+                print(f"로그인: 안 됨 — {NO_CREDENTIALS}")
+                return 1
+            login_and_save(library, store, creds)
+        except StageVerdict as e:
+            print(f"로그인: 안 됨 — {redact(e.reason)}")
+            return 1
+        except LibraryError as e:
+            print(f"로그인: 확인하지 못했습니다 — {redact(str(e))}")
+            return 1
+    print("로그인: 됨 (방금 로그인해 세션을 저장했습니다)")
+    return 0
 
 
 def _cmd_vault(argv: Sequence[str]) -> int:
     ns = build_vault_parser().parse_args(argv)
-    return _not_implemented(f"doi-get vault {ns.action}")
+    try:
+        if ns.action == "set":
+            user_id = input("아이디: ").strip()
+            password = getpass.getpass("비밀번호(화면에 보이지 않음): ")
+            if not user_id or not password:
+                print(
+                    "아이디와 비밀번호를 모두 넣어야 합니다. 저장하지 않았습니다.", file=sys.stderr
+                )
+                return 1
+            store_credentials(user_id, password)
+            TokenStore().clear()  # 다른 계정의 세션이 남지 않게 한다
+            note = (
+                f" 단, 환경변수 {ENV_ID}·{ENV_PASSWORD}가 있으면 그것을 먼저 씁니다."
+                if env_has_credentials()
+                else ""
+            )
+            print(f"자격증명을 OS 보안 저장소에 저장했습니다.{note}")
+            return 0
+        removed = clear_credentials()
+        session_removed = TokenStore().clear()
+        if removed or session_removed:
+            print("OS 보안 저장소의 자격증명과 저장한 세션을 지웠습니다.")
+        else:
+            print("지울 자격증명이 없습니다.")
+        return 0
+    except (EOFError, KeyboardInterrupt):
+        print("\n입력을 멈췄습니다. 저장하지 않았습니다.", file=sys.stderr)
+        return 1
+    except CredentialError as e:
+        print(str(e), file=sys.stderr)
+        return 1
 
 
 def _cmd_fetch(argv: Sequence[str]) -> int:

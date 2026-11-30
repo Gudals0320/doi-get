@@ -87,17 +87,6 @@ def test_usage_error(argv, capsys):
     assert "오류" in err
 
 
-def test_login_check(capsys):
-    code, _, err = run(["login", "--check"], capsys)
-    assert code == 1 and "아직 구현되지 않았습니다" in err
-
-
-@pytest.mark.parametrize("action", ["set", "clear"])
-def test_vault(action, capsys):
-    code, _, err = run(["vault", action], capsys)
-    assert code == 1 and f"vault {action}" in err and "아직 구현되지 않았습니다" in err
-
-
 def test_bad_config_is_error(capsys, tmp_path, monkeypatch):
     monkeypatch.setenv("DOIGET_CONFIG_DIR", str(tmp_path))
     (tmp_path / "config.toml").write_text("speed = 1\n", encoding="utf-8")
