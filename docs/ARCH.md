@@ -21,6 +21,16 @@ DOI
 
 판정은 PDF 주소에서 받은 내용의 앞부분(`Content-Type`과 `%PDF` 머리)을 보고 한다. v0는 받은 내용을 파일로 저장하지 않는다.
 
+## 학외접속 경로
+
+로그인 없이 도서관 사이트 코드와 리디렉션으로 확인한 것. 로그인 뒤 구간은 아직 따라가지 않았다(PLAN).
+
+- 두 캠퍼스 모두 주소 앞부분을 바꾸는 프록시가 아니라 OpenAthens(EBSCO 경유)를 쓴다.
+- 주소 규칙: `https://gssapps.ebsco-gss.net/openathens/redirector/<기관 번호>?url=<논문 주소>`. 기관 번호는 서울 `81401085`, ERICA `81401088`.
+- 이 주소는 `go.openathens.net/redirector/hanyang.ac.kr`를 거쳐 출판사의 기관 로그인으로 넘어간다(Elsevier는 `auth.elsevier.com/ShibAuth/institutionLogin`, 기관 식별자 `https://idp.hanyang.ac.kr/entity`). 두 기관 번호 모두 여기까지는 같은 곳으로 간다.
+- 도서관 사이트는 서울 `lib.hanyang.ac.kr`, ERICA `information.hanyang.ac.kr`이고 API는 둘 다 `https://lib.hanyang.ac.kr/pyxis-api`를 쓴다. 지점 번호는 서울 3, ERICA 9.
+- 도서관 사이트는 로그인 토큰과 지점 번호로 OpenAthens 세션 시작 주소(`sessionInitiatorUrl`)를 받아 그리로 보낸다. 캠퍼스 구분은 이 지점 번호에 실리는 것으로 보인다.
+
 ## 폴더
 
 ```
