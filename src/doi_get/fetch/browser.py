@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import logging
+import shlex
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,7 +23,7 @@ from .ratelimit import RateLimiter
 
 log = logging.getLogger(__name__)
 
-INSTALL_HINT = "브라우저가 설치돼 있지 않습니다. 'playwright install chromium'을 실행하세요"
+INSTALL_HINT = "브라우저(Chromium)가 설치돼 있지 않습니다. 이 명령을 한 번 실행하세요: {command}"
 NAV_TIMEOUT_MS = 30_000  # 주소 하나를 여는 시간 제한
 SETTLE_S = 25.0  # 자동 제출 폼·자바스크립트 리디렉션이 끝나기를 기다리는 최대 시간
 QUIET_MS = 1_500  # 주소가 이만큼 그대로면 끝난 것으로 본다
@@ -69,6 +72,22 @@ class BrowserFactory(Protocol):
         ...
 
 
+def install_command(python: str | None = None, platform: str | None = None) -> str:
+    """doi-get이 깔린 파이썬으로 Chromium을 받는 명령.
+
+    pipx·uv tool로 깔면 playwright 명령이 PATH에 없어서 그 환경의 파이썬을 직접 부른다.
+    """
+    python = sys.executable if python is None else python
+    platform = sys.platform if platform is None else platform
+    if " " in python:
+        python = subprocess.list2cmdline([python]) if platform == "win32" else shlex.quote(python)
+    return f"{python} -m playwright install chromium"
+
+
+def install_hint() -> str:
+    return INSTALL_HINT.format(command=install_command())
+
+
 def _is_missing_browser(exc: BaseException) -> bool:
     text = str(exc)
     return "Executable doesn't exist" in text or "playwright install" in text
@@ -94,7 +113,7 @@ class PlaywrightBrowser:
                 browser = pw.chromium.launch(headless=self.headless)
             except PlaywrightError as e:
                 if _is_missing_browser(e):
-                    raise StageVerdict(Code.ERROR, INSTALL_HINT) from None
+                    raise StageVerdict(Code.ERROR, install_hint()) from None
                 raise BrowserError(f"브라우저를 띄우지 못했습니다: {_one_line(e)}") from None
             try:
                 context = browser.new_context(accept_downloads=False)
