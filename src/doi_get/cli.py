@@ -118,7 +118,7 @@ def build_stages(
     client = make_client(config, transport=transport, limiter=limiter)
     library_http = httpx.Client(transport=transport, timeout=DEFAULT_TIMEOUT)
     if real_browser is None:
-        real = pick_real_browser(config.fallback_browser, limiter)
+        real = pick_real_browser(config.fallback_browser, limiter, popup=config.challenge_popup)
     else:
         real = real_browser(limiter) if config.fallback_browser != "none" else None
     access = CampusAccess(

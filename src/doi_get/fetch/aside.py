@@ -26,6 +26,7 @@ from ..judge import PDF_TYPE, is_challenge
 from ..redact import redact, redact_url
 from .browser import DOWNLOAD, BrowserError, BrowserUnavailable, PageSnapshot, PdfProbe
 from .ratelimit import RateLimiter
+from .window import ChallengeWindow
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,25 @@ HEAD_BYTES = 1_024  # PDF 확인에 받는 앞부분
 MARK = "DOIGET:"
 # 끝의 \a는 터미널 벨: 사용자가 다른 창에 있어도 알아채게 한다
 NOTICE = "Aside 창에서 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
+# 창을 마우스 옆으로 옮겼을 때
+NOTICE_POPUP = "마우스 옆에 뜬 창에서 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
+
+# 사람 확인 위젯(보이게 스크롤만 한다)
+WIDGET = ", ".join(
+    (
+        'iframe[src*="challenges.cloudflare.com"]',
+        'iframe[src*="turnstile"]',
+        'iframe[src*="hcaptcha"]',
+        'iframe[src*="recaptcha"]',
+        ".cf-turnstile",
+        "#turnstile-wrapper",
+        "#challenge-stage",
+        ".g-recaptcha",
+        ".h-captcha",
+        "#px-captcha",
+        "#captcha",
+    )
+)
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -52,10 +72,21 @@ def find_executable() -> str | None:
     return shutil.which(EXECUTABLE)
 
 
-def build(limiter: RateLimiter, notify: Callable[[str], None] | None = None) -> AsideBrowser | None:
-    """aside 명령이 있으면 부품을 만든다(fetch/real.py의 표에 오른다)."""
+def build(
+    limiter: RateLimiter,
+    notify: Callable[[str], None] | None = None,
+    *,
+    popup: bool = True,
+) -> AsideBrowser | None:
+    """aside 명령이 있으면 부품을 만든다(fetch/real.py의 표에 오른다).
+
+    popup이면 사람 확인 동안 Aside 창을 마우스 옆 작은 창으로 옮긴다(Windows에서만).
+    """
     exe = find_executable()
-    return None if exe is None else AsideBrowser(limiter, executable=exe, notify=notify)
+    if exe is None:
+        return None
+    window = ChallengeWindow() if popup else None
+    return AsideBrowser(limiter, executable=exe, notify=notify, window=window)
 
 
 class Repl(Protocol):
@@ -156,7 +187,14 @@ _OPS = {
     "read": "await __dgSettle({settle}, {quiet}); __dgOut(await __dgRead(true, {text}, {html}));",
     "head": "__dgOut(await __dgHead({bytes}));",
     "close": "await __dgClose(); __dgOut({{closed: true}});",
-    "front": "await page.bringToFront(); __dgOut({{front: true}});",
+    "front": (
+        "await page.bringToFront(); "
+        "const shown = await page.evaluate((sel) => {{ "
+        "const el = document.querySelector(sel); "
+        "if (el) {{ el.scrollIntoView({{block: 'center', inline: 'center'}}); }} "
+        "return !!el; }}, {widget}); "
+        "__dgOut({{front: true, shown: shown, title: await page.title()}});"
+    ),
 }
 
 _DEFAULTS = {
@@ -166,6 +204,7 @@ _DEFAULTS = {
     "html": HTML_LIMIT,
     "ms": POLL_MS,
     "bytes": HEAD_BYTES,
+    "widget": WIDGET,
 }
 
 
@@ -302,19 +341,23 @@ class AsideBrowser:
         notify: Callable[[str], None] | None = None,
         wait_s: float = WAIT_S,
         clock: Callable[[], float] = time.monotonic,
+        window: ChallengeWindow | None = None,
     ) -> None:
         self.limiter = limiter
         self._start = start if start is not None else (lambda: AsideRepl(executable))
         self._notify = notify if notify is not None else _to_stderr
         self.wait_s = wait_s
         self._clock = clock
+        self.window = window  # None이면 창을 옮기지 않는다
 
     @contextmanager
     def session(self) -> Iterator[AsideSession]:
         log.info("%s를 씁니다", LABEL)
         repl = self._start()
         try:
-            yield AsideSession(repl, self.limiter, self._notify, self.wait_s, self._clock)
+            yield AsideSession(
+                repl, self.limiter, self._notify, self.wait_s, self._clock, window=self.window
+            )
         finally:
             repl.close()
 
@@ -349,12 +392,15 @@ class AsideSession:
         notify: Callable[[str], None],
         wait_s: float,
         clock: Callable[[], float],
+        *,
+        window: ChallengeWindow | None = None,
     ) -> None:
         self._repl = repl
         self._limiter = limiter
         self._notify = notify
         self._wait_s = wait_s
         self._clock = clock
+        self._window = window
 
     def _open_through_check(self, url: str) -> dict[str, Any]:
         """탭을 열고, 사람 확인 화면이면 바뀔 때까지 기다린 뒤 읽는다.
@@ -368,26 +414,41 @@ class AsideSession:
         if phrase is None:
             return data
         log.info("사람 확인 화면('%s'): 사용자를 기다립니다", phrase)
-        self.present_challenge(phrase)
-        deadline = self._clock() + self._wait_s
-        while self._clock() < deadline:
-            light = self._repl.call("poll")
-            if is_challenge(_snapshot(light)) is None:
-                log.info("사람 확인 화면이 넘어갔습니다")
-                return self._repl.call("read")
-        log.info("%d초 안에 사람 확인 화면이 넘어가지 않았습니다", round(self._wait_s))
+        try:
+            self.present_challenge(phrase)
+            deadline = self._clock() + self._wait_s
+            while self._clock() < deadline:
+                light = self._repl.call("poll")
+                if is_challenge(_snapshot(light)) is None:
+                    log.info("사람 확인 화면이 넘어갔습니다")
+                    self.restore_challenge()
+                    return self._repl.call("read")
+            log.info("%d초 안에 사람 확인 화면이 넘어가지 않았습니다", round(self._wait_s))
+        finally:
+            # 넘어갔을 때, 시간이 다 됐을 때, 도중에 예외가 났을 때 모두 창을 되돌린다
+            self.restore_challenge()
         return self._repl.call("read")
 
     def present_challenge(self, phrase: str) -> None:
-        """ChallengePresenter: 확인 화면 탭을 앞으로 가져오고 표준 오류로 알린다(벨 한 번).
+        """ChallengePresenter: 확인 화면 탭을 앞으로 가져와 위젯이 보이게 스크롤하고, Aside 창을
+        마우스 옆 작은 창으로 옮겨 맨 앞에 둔 뒤 표준 오류로 알린다(벨 한 번).
 
-        Aside에는 따로 작은 창을 띄울 길이 없어(팝업 차단, CDP 없음) 탭을 앞으로 가져오기만 한다.
+        창을 옮기지 못하면(Windows가 아니거나 창을 고르지 못하면) 탭을 앞으로 가져오기만 한다.
+        누르거나 키를 보내지 않는다. 되돌리기는 restore_challenge.
         """
+        title = ""
         try:
-            self._repl.call("front")
+            title = str(self._repl.call("front").get("title") or "")
         except BrowserError as e:
             log.debug("확인 화면 탭을 앞으로 가져오지 못했습니다: %s", e)
-        self._notify(NOTICE.format(seconds=round(self._wait_s)))
+        moved = self._window is not None and self._window.present(title)
+        notice = NOTICE_POPUP if moved else NOTICE
+        self._notify(notice.format(seconds=round(self._wait_s)))
+
+    def restore_challenge(self) -> None:
+        """옮긴 창을 원래 자리·크기·상태로 되돌린다(두 번 불러도 된다)."""
+        if self._window is not None:
+            self._window.restore()
 
     def _close_tab(self) -> None:
         try:

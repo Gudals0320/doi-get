@@ -28,6 +28,7 @@ class Config:
     request_interval: tuple[float, float] = (3.0, 5.0)  # 초, (최소, 최대)
     download_dir: Path | None = None  # v1에서 쓴다
     fallback_browser: str = "auto"  # 차단 대체 경로의 실제 브라우저(auto: 있으면 쓴다, none: 끈다)
+    challenge_popup: bool = True  # 사람 확인 동안 실제 브라우저 창을 마우스 옆 작은 창으로 옮긴다
 
 
 KEYS = frozenset(Config.__dataclass_fields__)
@@ -101,7 +102,7 @@ def _campus_order(value: Any) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _open_access(value: Any) -> bool:
+def _bool(value: Any) -> bool:
     if not isinstance(value, bool):
         raise ValueError("true 또는 false여야 합니다")
     return value
@@ -148,9 +149,10 @@ def _fallback_browser(value: Any) -> str:
 
 _CHECKS = {
     "campus_order": _campus_order,
-    "open_access": _open_access,
+    "open_access": _bool,
     "unpaywall_email": _unpaywall_email,
     "request_interval": _request_interval,
     "download_dir": _download_dir,
     "fallback_browser": _fallback_browser,
+    "challenge_popup": _bool,
 }
