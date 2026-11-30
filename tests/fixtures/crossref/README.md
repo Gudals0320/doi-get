@@ -5,4 +5,7 @@
 - `nature14539.json`: 10.1038/nature14539
 - `cell2018.json`: 10.1016/j.cell.2018.02.010
 - `ieee726791.json`: 10.1109/5.726791
+- `ieee1532370.json`: 10.1109/TE.2005.856149
+- `springer_s11263.json`: 10.1007/s11263-015-0816-y
+- `springer_s10618.json`: 10.1134/s1061830920080082
 - `missing.txt`: 10.5555/doi-get-does-not-exist (404, `text/plain`)
