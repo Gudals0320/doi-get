@@ -2,7 +2,7 @@
 
 코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다.
 
-DOI 해석, 오픈 액세스 확인, 자격증명·도서관 로그인·토큰 저장, OpenAthens 세션 시작 주소 받기까지 있다. 브라우저로 출판사 페이지를 여는 부분(`campus.py`, `fetch/browser.py`, `locate.py`, `publishers/`)은 아직 없다.
+흐름 전체가 돈다. 출판사 규칙은 Elsevier 파일 하나뿐이고(Nature는 표준 태그만으로 된다), 나머지 출판사는 `publishers/`에 파일을 더해 넓힌다.
 
 ## 흐름
 
@@ -42,7 +42,7 @@ DOI
 
    서울 소속 계정으로 두 지점의 세션이 모두 열린다.
 4. 논문 열기: `https://go.openathens.net/redirector/hanyang.ac.kr?url=<논문 주소>`. 출판사의 기관 로그인(SAML, 자동 제출 폼)을 거쳐 논문 페이지로 돌아온다. 기관 식별자는 `https://idp.hanyang.ac.kr/entity`.
-5. 확인된 출판사: Nature는 끝까지 된다(페이지에 `citation_pdf_url`, PDF 주소가 `application/pdf`와 `%PDF`로 응답). redirector가 받아 주는 주소는 Elsevier, Springer, IEEE, Wiley, Taylor & Francis이고, ACS 주소와 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다).
+5. 확인된 출판사: Nature 계열은 두 지점 모두 끝까지 된다(페이지에 `citation_pdf_url`, PDF 주소가 `application/pdf`와 `%PDF`로 응답). 구독하지 않는 저널은 논문 페이지에 구매 권유 글이 뜬다. ScienceDirect는 자동화 브라우저를 막는다: 창 없는 브라우저에는 403 안내 화면, 창 있는 브라우저에는 캡차가 나와 `BLOCKED`로 끝난다. redirector가 받아 주는 주소는 Elsevier, Springer, IEEE, Wiley, Taylor & Francis이고, ACS 주소와 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다).
 
 도서관 사이트가 만드는 `gssapps.ebsco-gss.net/openathens/redirector/<번호>?url=` 주소(서울 81401085, ERICA 81401088)는 세션을 연 뒤 위 4번 주소로 넘기는 포장이고, 일부 주소를 404로 만든다. 쓰지 않는다.
 
@@ -65,21 +65,23 @@ src/doi_get/
     session.py      토큰 저장·읽기(`TokenStore`), 살아 있는 토큰 얻기(`get_live_token`: 만료되면 다시 로그인)
   fetch/
     http.py         요청 간격을 지키는 HTTP 부품(`HttpClient`, `make_client`)
-    browser.py      출판사 구간을 여는 Playwright 경로
+    browser.py      출판사 구간을 여는 Playwright 부품(`PlaywrightBrowser`). 캠퍼스마다 새 컨텍스트, 페이지 스냅샷, PDF는 앞부분만 보고 버린다
     ratelimit.py    요청 간격
   locate.py         citation_pdf_url 태그 읽기, 없으면 publishers로 넘긴다
-  publishers/       출판사별 PDF 주소 규칙(출판사마다 파일 하나)
-  verdict.py        판정 코드 일곱 가지와 근거(받은 내용, 페이지 문구로 분류)
+  judge.py          받은 내용으로 분류: PDF인지(`is_pdf`), 아니면 차단·OpenAthens 404·로그인 화면·구독 권유(`classify`)
+  publishers/       출판사마다 파일 하나에 `PUBLISHER = Publisher(...)`: 호스트, 논문 주소 바꾸기, PDF 주소 규칙, 판정 문구. 파일을 더하면 저절로 등록된다
+  verdict.py        판정 코드 일곱 가지, 결과 자료형, 사람용·JSON 출력
   redact.py         로그·출력 마스킹
 tests/
-  fixtures/         저장해 둔 예시 응답(수용 기준 재현용)
+  fixtures/         저장해 둔 예시 응답(crossref, unpaywall, library, pages)
+  browser_fakes.py, library_fakes.py   가짜 브라우저·가짜 도서관 서버
 scripts/dev_run.py   개발용 실행(secret-run이 준 이름을 도구가 읽는 환경변수로 옮긴다). 패키지에 싣지 않는다
 docs/               BRIEF, ARCH, PLAN
 ```
 
 ## 경계
 
-- 기관마다 다른 것(로그인 방식, 프록시 주소 규칙, 판정 문구)은 `institutions/*.toml`에만 둔다. 코드에 한양대 주소를 적지 않는다.
+- 기관마다 다른 것(API 주소, 지점 값, 학외접속 주소 규칙, OpenAthens 화면 문구)은 `institutions/*.toml`에만 둔다. 코드에 한양대 주소를 적지 않는다.
 - 출판사마다 다른 것은 `publishers/`에만 둔다.
 - 자격증명은 `auth/credentials.py`만 읽고, 쿠키 파일은 `auth/session.py`만 읽고 쓴다. 둘 다 리포 밖(OS 보안 저장소, 사용자 설정 폴더)에 있다.
 - 바깥으로 나가는 요청은 모두 `fetch/`를 거쳐 속도 제한을 받는다.

@@ -21,6 +21,11 @@ DOI 하나로 한양대 기관 인증을 거쳐 논문 PDF를 받는 명령줄 �
 - 사용자에게 보이는 명령줄 글은 한국어, 식별자는 영어, 주석은 짧게 한국어.
 - 커밋 메시지는 한국어 한 줄로 무엇이 달라지는지 쓴다.
 
+## 실제 확인
+
+- 실행: `secret-run doi-get -- uv run python scripts/dev_run.py <DOI> --json`. 오픈 액세스 확인을 끄려면 `DOIGET_CONFIG_DIR`을 `open_access = false`인 임시 설정 폴더로 준다.
+- 확인된 DOI: `10.1038/nature14539`는 서울·ERICA 모두 `OK`, `10.1038/s44221-023-00112-6`은 둘 다 `NOT_SUBSCRIBED`, `10.1016/j.cell.2018.02.010`은 `BLOCKED`, `10.1371/journal.pone.0000308`은 `OPEN_ACCESS`.
+
 ## 규칙
 
 - 자격증명, 쿠키, 받은 PDF를 리포에 두지 않는다. 로그와 출력에 자격증명·쿠키 값을 남기지 않는다.
