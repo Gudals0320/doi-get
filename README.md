@@ -12,7 +12,7 @@ v0는 **PDF 파일을 저장하지 않는다.** 판정과 PDF 주소까지만 �
 
 ## 설치
 
-Python 3.11 이상과 uv가 필요하다. 공개 배포(PyPI)는 하지 않으므로 저장소를 받아 설치한다.
+Python 3.11 이상과 uv가 필요하다. PyPI에는 올리지 않았으므로 저장소를 받아 설치한다.
 
 ```
 git clone https://github.com/Gudals0320/doi-get
