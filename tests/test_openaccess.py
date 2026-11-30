@@ -32,8 +32,11 @@ def unpaywall(req: httpx.Request) -> httpx.Response:
     doi = req.url.path.removeprefix("/v2/")
     name = UNPAYWALL.get(doi, "not_found.json")
     status = 404 if name == "not_found.json" else 200
-    return httpx.Response(status, content=(FIXTURES / "unpaywall" / name).read_bytes(),
-                          headers={"content-type": "application/json"})
+    return httpx.Response(
+        status,
+        content=(FIXTURES / "unpaywall" / name).read_bytes(),
+        headers={"content-type": "application/json"},
+    )
 
 
 def finder(handler=unpaywall, email=EMAIL):

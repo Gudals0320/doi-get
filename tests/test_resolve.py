@@ -26,10 +26,14 @@ def crossref(req: httpx.Request) -> httpx.Response:
     assert req.url.host == "api.crossref.org"
     doi = req.url.path.removeprefix("/works/")
     if name := FILES.get(doi):
-        return httpx.Response(200, content=(FIXTURES / name).read_bytes(),
-                              headers={"content-type": "application/json"})
-    return httpx.Response(404, content=(FIXTURES / "missing.txt").read_bytes(),
-                          headers={"content-type": "text/plain"})
+        return httpx.Response(
+            200,
+            content=(FIXTURES / name).read_bytes(),
+            headers={"content-type": "application/json"},
+        )
+    return httpx.Response(
+        404, content=(FIXTURES / "missing.txt").read_bytes(), headers={"content-type": "text/plain"}
+    )
 
 
 def resolver(handler=crossref):
@@ -71,20 +75,37 @@ def test_normalize_rejects(text):
 @pytest.mark.parametrize(
     "doi, publisher, journal, title, url",
     [
-        ("10.1038/nature14539", "Springer Science and Business Media LLC", "Nature",
-         "Deep learning", "https://www.nature.com/articles/nature14539"),
-        ("10.1016/j.cell.2018.02.010", "Elsevier BV", "Cell",
-         "Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning",
-         "https://linkinghub.elsevier.com/retrieve/pii/S0092867418301545"),
-        ("10.1109/5.726791", "Institute of Electrical and Electronics Engineers (IEEE)",
-         "Proceedings of the IEEE", "Gradient-based learning applied to document recognition",
-         "http://ieeexplore.ieee.org/document/726791/"),
+        (
+            "10.1038/nature14539",
+            "Springer Science and Business Media LLC",
+            "Nature",
+            "Deep learning",
+            "https://www.nature.com/articles/nature14539",
+        ),
+        (
+            "10.1016/j.cell.2018.02.010",
+            "Elsevier BV",
+            "Cell",
+            "Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning",
+            "https://linkinghub.elsevier.com/retrieve/pii/S0092867418301545",
+        ),
+        (
+            "10.1109/5.726791",
+            "Institute of Electrical and Electronics Engineers (IEEE)",
+            "Proceedings of the IEEE",
+            "Gradient-based learning applied to document recognition",
+            "http://ieeexplore.ieee.org/document/726791/",
+        ),
     ],
 )
 def test_crossref_fills_paper(doi, publisher, journal, title, url):
     paper = resolver()(f"https://doi.org/{doi}")
     assert (paper.doi, paper.publisher, paper.journal, paper.title, paper.url) == (
-        doi, publisher, journal, title, url
+        doi,
+        publisher,
+        journal,
+        title,
+        url,
     )
 
 

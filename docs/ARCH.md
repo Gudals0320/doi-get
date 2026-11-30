@@ -2,7 +2,7 @@
 
 코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다.
 
-흐름 전체가 돈다. 출판사 규칙은 Elsevier 파일 하나뿐이고(Nature는 표준 태그만으로 된다), 나머지 출판사는 `publishers/`에 파일을 더해 넓힌다.
+흐름 전체가 돈다. 출판사 규칙은 Elsevier, IEEE, Springer, Wiley, ACS, Taylor & Francis 파일이 있다(Nature는 표준 태그만으로 된다). 창 없는 브라우저로 끝까지 되는 곳은 Nature와 Springer뿐이고, 나머지는 차단 화면에서 `BLOCKED`로 끝난다.
 
 ## 흐름
 
@@ -42,7 +42,18 @@ DOI
 
    서울 소속 계정으로 두 지점의 세션이 모두 열린다.
 4. 논문 열기: `https://go.openathens.net/redirector/hanyang.ac.kr?url=<논문 주소>`. 출판사의 기관 로그인(SAML, 자동 제출 폼)을 거쳐 논문 페이지로 돌아온다. 기관 식별자는 `https://idp.hanyang.ac.kr/entity`.
-5. 확인된 출판사: Nature 계열은 두 지점 모두 끝까지 된다(페이지에 `citation_pdf_url`, PDF 주소가 `application/pdf`와 `%PDF`로 응답). 구독하지 않는 저널은 논문 페이지에 구매 권유 글이 뜬다. ScienceDirect는 자동화 브라우저를 막는다: 창 없는 브라우저에는 403 안내 화면, 창 있는 브라우저에는 캡차가 나와 `BLOCKED`로 끝난다. redirector가 받아 주는 주소는 Elsevier, Springer, IEEE, Wiley, Taylor & Francis이고, ACS 주소와 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다).
+5. 출판사별로 확인된 것(창 없는 브라우저, 두 지점 같음):
+
+   | 출판사 | 결과 | 무엇이 나오나 |
+   |---|---|---|
+   | Nature 계열 | 끝까지 됨 | 페이지에 `citation_pdf_url`, 그 주소가 `application/pdf`와 `%PDF`로 응답. 구독하지 않는 저널은 구매 권유 글 |
+   | Springer(link.springer.com) | 끝까지 됨 | Crossref의 `link.springer.com/<DOI>`를 `/article/<DOI>`(책의 장은 `/chapter/<DOI>`)로 바꿔 넘긴다. 구독하지 않으면 "This is a preview of subscription content" |
+   | Elsevier(ScienceDirect) | 차단 | 논문 주소에서 403 안내 화면. 창 있는 브라우저와 실제 브라우저에는 Cloudflare 사람 확인(체크박스) |
+   | IEEE Xplore | 차단 | `/servlet/wayf.jsp`에서 HTTP 418 "Unusual Traffic Detected" |
+   | Wiley, Taylor & Francis | 차단 | `/action/ssostart`에서 Cloudflare 확인 화면(HTTP 403, 제목 "Just a moment...") |
+   | ACS | 차단 | 논문 페이지(`citation_pdf_url` 있음)까지는 열리고 PDF 주소에서 Cloudflare 확인 화면 |
+
+   redirector는 위 출판사의 논문 주소를 받고 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다). 차단된 곳의 논문 페이지·PDF 규칙과 구독 권유 문구는 실제 화면으로 확인하지 못한 것이다.
 
 도서관 사이트가 만드는 `gssapps.ebsco-gss.net/openathens/redirector/<번호>?url=` 주소(서울 81401085, ERICA 81401088)는 세션을 연 뒤 위 4번 주소로 넘기는 포장이고, 일부 주소를 404로 만든다. 쓰지 않는다.
 
