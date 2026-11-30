@@ -2,7 +2,7 @@
 
 코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다.
 
-지금 있는 것은 뼈대(`cli`, `pipeline`, `config`, `verdict`, `redact`, `fetch/ratelimit`)다. 나머지 파일은 아래 구조대로 마일스톤에서 생긴다.
+DOI 해석, 오픈 액세스 확인, 자격증명·도서관 로그인·토큰 저장, OpenAthens 세션 시작 주소 받기까지 있다. 브라우저로 출판사 페이지를 여는 부분(`campus.py`, `fetch/browser.py`, `locate.py`, `publishers/`)은 아직 없다.
 
 ## 흐름
 
@@ -52,18 +52,19 @@ DOI
 src/doi_get/
   cli.py            명령 진입: doi-get <DOI>, login --check, vault set|clear, --campus·--json·--verbose
   pipeline.py       위 흐름을 캠퍼스 순서대로 돌린다
+  campus.py         한 캠퍼스 시도: 토큰 → OpenAthens 세션 → 논문 열기 → PDF 찾기 → 판정
   config.py         config.toml과 사용자 폴더 경로
-  resolve.py        DOI 정규화, Crossref 조회
-  openaccess.py     Unpaywall 조회
+  resolve.py        DOI 정규화(`normalize_doi`), Crossref 조회(`CrossrefResolver`)
+  openaccess.py     Unpaywall 조회(`UnpaywallFinder`). 이메일 설정이 없거나 요청이 실패하면 건너뛴다
   institution.py    기관 설정 읽기(API 주소, 지점 값, 학외접속 주소 규칙)
   institutions/     기관 설정 파일(패키지에 함께 싣는다): hanyang-seoul.toml, hanyang-erica.toml
   auth/
     credentials.py  환경변수 → OS 보안 저장소 순서로 자격증명 읽기
-    library.py      도서관 로그인 API, 토큰 확인
-    openathens.py   캠퍼스 지점으로 OpenAthens 세션 시작
-    session.py      토큰·쿠키 저장·읽기, 만료 판정
+    library.py      도서관 로그인 API, 토큰 확인(`LibraryClient`)
+    openathens.py   캠퍼스 지점의 OpenAthens 세션 시작 주소 받기(`session_initiator_url`)
+    session.py      토큰 저장·읽기(`TokenStore`), 살아 있는 토큰 얻기(`get_live_token`: 만료되면 다시 로그인)
   fetch/
-    http.py         도서관 API와 PDF 머리 확인에 쓰는 요청
+    http.py         요청 간격을 지키는 HTTP 부품(`HttpClient`, `make_client`)
     browser.py      출판사 구간을 여는 Playwright 경로
     ratelimit.py    요청 간격
   locate.py         citation_pdf_url 태그 읽기, 없으면 publishers로 넘긴다
