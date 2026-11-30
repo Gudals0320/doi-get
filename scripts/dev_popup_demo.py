@@ -1,10 +1,11 @@
-"""보여 주기용: Aside로 example.com을 열고 사람 확인 때와 같은 길로 창을 잠깐 옮겼다 되돌린다.
+"""보여 주기용: 사람 확인 때와 같은 길로 example.com을 마우스 옆 새 작은 Aside 창으로 띄웠다가
+닫는다.
 
-사람 확인 화면 없이 창 옮기기를 눈으로 본다. 패키지에 싣지 않는다. 로그인하지 않는다.
+사람 확인 화면 없이 새 창 띄우기·옮기기·닫기를 눈으로 본다. 패키지에 싣지 않는다. 로그인하지 않는다.
 
     uv run python scripts/dev_popup_demo.py [초]
 
-창 제목·주소는 출력하지 않고 자리·크기만 낸다.
+창 제목·주소는 출력하지 않고 자리·크기와 탭 상태만 낸다.
 """
 
 from __future__ import annotations
@@ -15,9 +16,14 @@ import time
 from doi_get.fetch import aside
 from doi_get.fetch.aside import AsideRepl, AsideSession
 from doi_get.fetch.ratelimit import RateLimiter
-from doi_get.fetch.window import ChallengeWindow
+from doi_get.fetch.window import ChallengeWindow, browser_windows
 
 URL = "https://example.com/"
+# 띄운 탭이 아직 브라우저에 남아 있는지(내 탭만 본다)
+LEFT = (
+    "__dgOut({left: !!__dg.frontId && (await listBrowserTabs()).some("
+    "(t) => t.targetId === __dg.frontId)});"
+)
 
 
 def _size(r: tuple[int, int, int, int]) -> str:
@@ -32,9 +38,11 @@ def main(argv: list[str]) -> int:
         return 1
     win = ChallengeWindow()
     api = win.api
-    if api is None:
-        print("이 컴퓨터에서는 창을 옮길 수 없습니다(Windows 전용)", file=sys.stderr)
+    if api is None or win.executable() is None:
+        print("이 컴퓨터에서는 새 창을 띄울 수 없습니다(Windows 전용)", file=sys.stderr)
         return 1
+    before = {w.handle: api.rect(w.handle) for w in browser_windows(api.windows())}
+    print(f"사용자의 Aside 창 {len(before)}개")
     repl = AsideRepl(exe)
     session = AsideSession(
         repl,
@@ -44,36 +52,37 @@ def main(argv: list[str]) -> int:
         time.monotonic,
         window=win,
     )
+    handle = None
     try:
-        repl.call("open", url=URL)
-        before: dict[int, tuple] = {}
-        for w in api.windows():
-            if aside.EXECUTABLE in w.exe:
-                before[w.handle] = (api.rect(w.handle), api.placement(w.handle).showCmd)
-        print(f"Aside 창 {len(before)}개")
-        session.present_challenge("demo")  # 탭 앞으로 → 위젯 스크롤 → 창 옮기기
+        front = session.present_challenge("demo", URL)  # 새 창 → 탭 찾기 → 창 옮기기
+        info = session.front_info
+        print(
+            f"앞쪽 탭 찾음 {front}: 활성(active) {info.get('active')}, "
+            f"보임 {info.get('visible')}, 화면 {info.get('view')}, iframe {info.get('frames')}개"
+            f"(하위 프레임 {info.get('child_frames')}개)"
+        )
         handle = win.handle
         if handle is None:
-            print("창을 옮기지 못했습니다")
+            print("새 창을 내 것으로 확인하지 못해 옮기지 않았습니다")
             return 1
         cursor = api.cursor()
         moved = api.rect(handle)
-        print(f"전: {_size(before[handle][0])}, 상태 {before[handle][1]}")
-        print(f"옮긴 뒤: {_size(moved)}, 커서 {cursor}")
+        print(f"새 창: {_size(moved)}, 커서 {cursor}")
         inside = moved[0] <= cursor[0] <= moved[2] and moved[1] <= cursor[1] <= moved[3]
         print(f"커서가 창 위에 있음: {inside}")
         time.sleep(hold)
     finally:
-        session.restore_challenge()
+        session.close_challenge()
+        time.sleep(1.0)
         try:
+            left = repl._send(LEFT, 30).get("left")
+            print(f"띄운 탭이 남아 있음: {left}")
             repl.call("close")
         finally:
             repl.close()
-    time.sleep(0.5)
-    after = api.rect(handle)
-    show = api.placement(handle).showCmd
-    print(f"되돌린 뒤: {_size(after)}, 상태 {show}")
-    print(f"원래와 같음: {(after, show) == before[handle]}")
+    print(f"새 창이 닫힘: {not api.exists(handle)}")
+    after = {w.handle: api.rect(w.handle) for w in browser_windows(api.windows())}
+    print(f"사용자의 창 자리·크기가 그대로: {after == before}")
     return 0
 
 

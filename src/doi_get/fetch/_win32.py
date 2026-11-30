@@ -17,22 +17,11 @@ SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 HWND_TOPMOST = -1
-HWND_NOTOPMOST = -2
+WM_CLOSE = 0x0010
 MONITOR_DEFAULTTONEAREST = 2
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 # 모니터마다 DPI를 따로 보는 좌표(이 스레드에서만 잠깐 켠다)
 DPI_PER_MONITOR_V2 = -4
-
-
-class WINDOWPLACEMENT(ctypes.Structure):
-    _fields_ = [
-        ("length", wintypes.UINT),
-        ("flags", wintypes.UINT),
-        ("showCmd", wintypes.UINT),
-        ("ptMinPosition", wintypes.POINT),
-        ("ptMaxPosition", wintypes.POINT),
-        ("rcNormalPosition", wintypes.RECT),
-    ]
 
 
 class MONITORINFO(ctypes.Structure):
@@ -68,8 +57,6 @@ class Win32Api:
         _sig(u.GetWindowTextW, [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
         _sig(u.GetWindowThreadProcessId, [H, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD)
         _sig(u.GetWindowRect, [H, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL)
-        _sig(u.GetWindowPlacement, [H, ctypes.POINTER(WINDOWPLACEMENT)], wintypes.BOOL)
-        _sig(u.SetWindowPlacement, [H, ctypes.POINTER(WINDOWPLACEMENT)], wintypes.BOOL)
         _sig(u.ShowWindow, [H, ctypes.c_int], wintypes.BOOL)
         _sig(
             u.SetWindowPos,
@@ -77,6 +64,7 @@ class Win32Api:
             wintypes.BOOL,
         )
         _sig(u.SetForegroundWindow, [H], wintypes.BOOL)
+        _sig(u.PostMessageW, [H, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], wintypes.BOOL)
         _sig(u.GetCursorPos, [ctypes.POINTER(wintypes.POINT)], wintypes.BOOL)
         _sig(u.MonitorFromPoint, [wintypes.POINT, wintypes.DWORD], wintypes.HMONITOR)
         _sig(u.GetMonitorInfoW, [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)], wintypes.BOOL)
@@ -107,7 +95,7 @@ class Win32Api:
             if old:
                 self._dpi_ctx(old)
 
-    def _exe(self, hwnd: int) -> str:
+    def _path(self, hwnd: int) -> str:
         pid = wintypes.DWORD()
         self._u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         h = self._k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
@@ -118,7 +106,7 @@ class Win32Api:
             n = wintypes.DWORD(len(buf))
             if not self._k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
                 return ""
-            return buf.value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+            return buf.value
         finally:
             self._k.CloseHandle(h)
 
@@ -136,27 +124,16 @@ class Win32Api:
             u.GetWindowTextW(hwnd, buf, n + 1)
             r = wintypes.RECT()
             u.GetWindowRect(hwnd, ctypes.byref(r))
+            path = self._path(hwnd)
+            name = path.replace("/", "\\").rsplit("\\", 1)[-1].lower()
             found.append(
-                Window(int(hwnd), buf.value, self._exe(hwnd), r.right - r.left, r.bottom - r.top)
+                Window(int(hwnd), buf.value, name, r.right - r.left, r.bottom - r.top, path=path)
             )
             return True
 
         with self._aware():
             self._u.EnumWindows(_ENUM(each), 0)
         return found
-
-    def placement(self, handle: int) -> WINDOWPLACEMENT:
-        wp = WINDOWPLACEMENT()
-        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
-        with self._aware():
-            if not self._u.GetWindowPlacement(handle, ctypes.byref(wp)):
-                raise OSError(ctypes.get_last_error(), "GetWindowPlacement")
-        return wp
-
-    def set_placement(self, handle: int, placement: Any) -> None:
-        with self._aware():
-            if not self._u.SetWindowPlacement(handle, ctypes.byref(placement)):
-                raise OSError(ctypes.get_last_error(), "SetWindowPlacement")
 
     def show_normal(self, handle: int) -> None:
         # 최대화한 채 최소화된 창은 한 번 풀면 최대화로 돌아오므로 한 번 더 푼다
@@ -177,10 +154,6 @@ class Win32Api:
         flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
         with self._aware():
             self._u.SetWindowPos(handle, None, left, top, 0, 0, flags)
-
-    def drop_topmost(self, handle: int) -> None:
-        flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        self._u.SetWindowPos(handle, wintypes.HWND(HWND_NOTOPMOST), 0, 0, 0, 0, flags)
 
     def foreground(self, handle: int) -> None:
         # 다른 프로그램이 앞에 있으면 Windows가 거절할 수 있다. 맨 위(topmost)라 보이기는 한다
@@ -216,3 +189,8 @@ class Win32Api:
 
     def exists(self, handle: int) -> bool:
         return bool(self._u.IsWindow(handle))
+
+    def close(self, handle: int) -> None:
+        # 키 입력이 아니라 창 메시지다. 그 창(탭 하나)만 닫힌다
+        if not self._u.PostMessageW(handle, WM_CLOSE, 0, 0):
+            raise OSError(ctypes.get_last_error(), "PostMessageW")

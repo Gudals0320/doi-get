@@ -134,18 +134,20 @@ def test_challenge_then_person_passes(use, capsys):
     use(repls=[repl])
     code, out, err = run([CELL, "--json"], capsys)
     assert code == 0 and json.loads(out)["code"] == "OK"  # --json 출력은 깨끗하다
-    assert "Aside 창에서 사람 확인을 눌러 주세요(10초 기다립니다)." in err
+    assert "Aside에서 '잠시만 기다리십시오…' 탭을 열어 사람 확인을 눌러 주세요(10초" in err
     assert err.count("\a") == 1  # 벨 한 번
     ops = repl.ops()
-    assert ops[:6] == ["open", "front", "poll", "poll", "read", "close"]
+    assert ops[:5] == ["open", "poll", "poll", "read", "close"]
     assert "click" not in " ".join(ops)  # 누르지 않는다
 
 
 def test_challenge_never_passes_is_blocked_with_manual_url(use, capsys):
+    # 확인 화면 주소의 긴 쿼리(일회용 토큰, 원래 주소)는 결과에 싣지 않는다
+    crasolve = {**sd_challenge(), "url": f"{SD_ARTICLE}/pdfft?crasolve=1&token=EXAMPLE&original=x"}
     repl = FakeRepl(
         open=[sd_challenge()],
         poll=[sd_challenge()] * 20,
-        read=[sd_challenge()],
+        read=[crasolve],
     )
     use(repls=[repl])
     code, out, _ = run([CELL, "--json"], capsys)
@@ -155,6 +157,7 @@ def test_challenge_never_passes_is_blocked_with_manual_url(use, capsys):
     assert d["reason"].startswith("실제 브라우저에서도 봇 차단·캡차 화면")
     assert d["manual_url"] == MANUAL
     assert [a["code"] for a in d["attempts"]] == ["BLOCKED"]
+    assert d["attempts"][0]["url"] == f"{SD_ARTICLE}/pdfft"
     assert repl.ops()[-2:] == ["read", "close"]
 
 
