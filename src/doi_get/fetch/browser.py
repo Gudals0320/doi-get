@@ -1,0 +1,263 @@
+"""출판사 구간을 여는 브라우저 부품(Playwright).
+
+주소를 열어 페이지 스냅샷을, PDF 주소를 열어 앞부분 확인 결과를 돌려준다. PDF는 저장하지 않는다.
+캠퍼스마다 session()으로 새 브라우저 컨텍스트를 연다(쿠키가 섞이지 않게).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from ..pipeline import StageVerdict
+from ..redact import redact, redact_url
+from ..verdict import Code
+from .ratelimit import RateLimiter
+
+log = logging.getLogger(__name__)
+
+INSTALL_HINT = "브라우저가 설치돼 있지 않습니다. 'playwright install chromium'을 실행하세요"
+NAV_TIMEOUT_MS = 30_000  # 주소 하나를 여는 시간 제한
+SETTLE_S = 25.0  # 자동 제출 폼·자바스크립트 리디렉션이 끝나기를 기다리는 최대 시간
+QUIET_MS = 1_500  # 주소가 이만큼 그대로면 끝난 것으로 본다
+HEAD_BYTES = 64 * 1024  # PDF 확인에 남기는 앞부분(아니면 거절 화면 문구를 본다)
+TEXT_LIMIT = 200_000  # 스냅샷에 남기는 보이는 글 길이
+
+
+class BrowserError(Exception):
+    """주소를 열지 못했을 때(시간 초과, 연결 오류). 흐름에서 ERROR가 된다."""
+
+
+@dataclass(frozen=True)
+class PageSnapshot:
+    """주소 하나를 연 결과."""
+
+    url: str  # 끝 주소
+    status: int | None = None  # 끝 문서의 HTTP 상태
+    title: str = ""
+    html: str = field(default="", repr=False)
+    text: str = field(default="", repr=False)  # 보이는 글
+    chain: tuple[str, ...] = ()  # 거친 주소들(처음부터 끝까지)
+
+
+@dataclass(frozen=True)
+class PdfProbe:
+    """PDF 주소를 연 결과. 내용은 앞부분만 남긴다."""
+
+    url: str  # 끝 주소
+    status: int | None = None
+    content_type: str | None = None
+    head: bytes = field(default=b"", repr=False)
+
+
+class Browser(Protocol):
+    """한 캠퍼스 시도 동안 쓰는 브라우저 컨텍스트."""
+
+    def open(self, url: str) -> PageSnapshot: ...
+
+    def probe_pdf(self, url: str) -> PdfProbe: ...
+
+
+class BrowserFactory(Protocol):
+    """session()마다 쿠키가 비어 있는 새 컨텍스트를 준다."""
+
+    def session(self) -> Any:  # ContextManager[Browser]
+        ...
+
+
+def _is_missing_browser(exc: BaseException) -> bool:
+    text = str(exc)
+    return "Executable doesn't exist" in text or "playwright install" in text
+
+
+class PlaywrightBrowser:
+    """BrowserFactory: Chromium을 띄워 캠퍼스마다 컨텍스트를 새로 연다."""
+
+    def __init__(self, limiter: RateLimiter, *, headless: bool = True) -> None:
+        self.limiter = limiter
+        self.headless = headless
+
+    @contextmanager
+    def session(self) -> Iterator[_PlaywrightSession]:
+        try:
+            from playwright.sync_api import Error as PlaywrightError
+            from playwright.sync_api import sync_playwright
+        except ImportError as e:  # 패키지 의존성이라 보통은 없다
+            raise StageVerdict(Code.ERROR, f"Playwright를 불러오지 못했습니다: {e}") from None
+
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(headless=self.headless)
+            except PlaywrightError as e:
+                if _is_missing_browser(e):
+                    raise StageVerdict(Code.ERROR, INSTALL_HINT) from None
+                raise BrowserError(f"브라우저를 띄우지 못했습니다: {_one_line(e)}") from None
+            try:
+                context = browser.new_context(accept_downloads=False)
+                context.set_default_navigation_timeout(NAV_TIMEOUT_MS)
+                context.set_default_timeout(NAV_TIMEOUT_MS)
+                try:
+                    yield _PlaywrightSession(context, self.limiter, PlaywrightError)
+                finally:
+                    context.close()
+            finally:
+                browser.close()
+
+
+def _one_line(exc: BaseException) -> str:
+    # Playwright 오류 글에는 주소와 호출 기록이 들어 있다. 첫 줄만 가려서 쓴다
+    first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+    return redact(first)
+
+
+class _PlaywrightSession:
+    """Browser: 컨텍스트 하나와 페이지 하나."""
+
+    def __init__(self, context: Any, limiter: RateLimiter, error_type: type[Exception]) -> None:
+        self._context = context
+        self._limiter = limiter
+        self._error = error_type
+        self._page = context.new_page()
+        self._chain: list[str] = []
+        self._status: int | None = None
+        self._page.on("framenavigated", self._on_navigated)
+        self._page.on("response", self._on_response)
+
+    def _on_navigated(self, frame: Any) -> None:
+        if frame == self._page.main_frame:
+            self._chain.append(frame.url)
+
+    def _on_response(self, response: Any) -> None:
+        try:
+            req = response.request
+            if req.is_navigation_request() and req.frame == self._page.main_frame:
+                self._status = response.status
+        except self._error:
+            pass
+
+    def _settle(self) -> None:
+        """리디렉션이 멈출 때까지 기다린다(자동 제출 폼, 자바스크립트 이동)."""
+        page = self._page
+        deadline = time.monotonic() + SETTLE_S
+        last = page.url
+        while time.monotonic() < deadline:
+            try:
+                page.wait_for_load_state("load", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_load_state("networkidle", timeout=5_000)
+            except self._error:
+                pass  # 광고·분석 요청이 끝나지 않는 페이지가 많다
+            page.wait_for_timeout(QUIET_MS)
+            if page.url == last:
+                return
+            last = page.url
+
+    def open(self, url: str) -> PageSnapshot:
+        page = self._page
+        self._chain = []
+        self._status = None
+        log.debug("브라우저 열기 %s", redact_url(url))
+        with self._limiter.slot(url):
+            try:
+                page.goto(url, wait_until="domcontentloaded")
+            except self._error as e:
+                # 이동 중에 다음 이동이 시작되면 goto가 실패할 수 있다. 끝난 자리를 본다
+                if not self._chain:
+                    raise BrowserError(f"주소를 열지 못했습니다: {_one_line(e)}") from None
+                log.debug("이동 중 오류(계속 봄): %s", _one_line(e))
+            self._settle()
+            try:
+                title = page.title()
+                html = page.content()
+                text = page.inner_text("body") if page.query_selector("body") else ""
+            except self._error as e:
+                raise BrowserError(f"페이지를 읽지 못했습니다: {_one_line(e)}") from None
+        snap = PageSnapshot(
+            url=page.url,
+            status=self._status,
+            title=title,
+            html=html,
+            text=text[:TEXT_LIMIT],
+            chain=tuple(self._chain),
+        )
+        log.debug(
+            "브라우저 끝 %s (HTTP %s, 이동 %d번, 제목 %r)",
+            redact_url(snap.url),
+            snap.status,
+            len(snap.chain),
+            redact(snap.title),
+        )
+        return snap
+
+    def probe_pdf(self, url: str) -> PdfProbe:
+        """PDF 주소를 문서로 연다. 문서 응답은 가로채 앞부분만 보고 버린다."""
+        page = self._page
+        found: dict[str, Any] = {}
+        error = self._error
+
+        def handle(route: Any) -> None:
+            req = route.request
+            if found or not (req.is_navigation_request() and req.frame == page.main_frame):
+                route.continue_()
+                return
+            try:
+                resp = route.fetch()
+            except error:
+                route.abort()
+                return
+            ctype = resp.headers.get("content-type")
+            body = resp.body()
+            if (ctype or "").lower().startswith("application/pdf") or body[:5] == b"%PDF-":
+                found.update(url=resp.url, status=resp.status, ctype=ctype, head=body[:HEAD_BYTES])
+                # 내려받기로 넘어가지 않게 빈 화면으로 바꾼다
+                route.fulfill(status=200, content_type="text/html", body="<html></html>")
+            else:
+                route.fulfill(response=resp)
+
+        log.debug("PDF 확인 %s", redact_url(url))
+        self._chain = []
+        self._status = None
+        with self._limiter.slot(url):
+            page.route("**/*", handle)
+            try:
+                try:
+                    page.goto(url, wait_until="domcontentloaded")
+                except error as e:
+                    if not found and not self._chain:
+                        raise BrowserError(f"PDF 주소를 열지 못했습니다: {_one_line(e)}") from None
+                if not found:
+                    self._settle()
+            finally:
+                try:
+                    page.unroute("**/*", handle)
+                except error:
+                    pass
+            if found:
+                probe = PdfProbe(
+                    url=found["url"],
+                    status=found["status"],
+                    content_type=found["ctype"],
+                    head=found["head"],
+                )
+            else:
+                try:
+                    html = page.content()
+                except error as e:
+                    raise BrowserError(f"페이지를 읽지 못했습니다: {_one_line(e)}") from None
+                probe = PdfProbe(
+                    url=page.url,
+                    status=self._status,
+                    content_type="text/html",
+                    head=html.encode("utf-8")[:HEAD_BYTES],
+                )
+        log.debug(
+            "PDF 확인 끝 %s (HTTP %s, %s, 머리 %r)",
+            redact_url(probe.url),
+            probe.status,
+            probe.content_type,
+            probe.head[:5],
+        )
+        return probe

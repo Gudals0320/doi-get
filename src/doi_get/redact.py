@@ -6,9 +6,33 @@ import logging
 import re
 import threading
 from collections.abc import Iterable, Mapping
-from urllib.parse import quote, quote_plus
+from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 MASK = "***"
+# 주소의 이 쿼리 값은 한 번 쓰는 토큰이나 서명이라 로그·출력에 남기지 않는다
+SENSITIVE_QUERY_KEYS = frozenset(
+    {
+        "t",
+        "token",
+        "access_token",
+        "samlrequest",
+        "samlresponse",
+        "relaystate",
+        "signature",
+        "sigalg",
+        "code",
+        "state",
+        "ticket",
+        "session",
+        "sessionid",
+        "sid",
+        "md5",
+        "pid",
+        "x-amz-security-token",
+        "x-amz-signature",
+        "x-amz-credential",
+    }
+)
 SENSITIVE_HEADERS = frozenset({"cookie", "set-cookie", "authorization", "proxy-authorization"})
 
 _NAMES = r"set-cookie|cookie|proxy-authorization|authorization"
@@ -103,3 +127,20 @@ def redact_headers(
     headers: Mapping[str, str] | Iterable[tuple[str, str]],
 ) -> list[tuple[str, str]]:
     return default_redactor.redact_headers(headers)
+
+
+def redact_url(url: str | None) -> str:
+    """주소의 민감한 쿼리 값(토큰, SAML, 서명)을 가리고 조각(#…)을 지운 뒤 등록한 비밀도 가린다."""
+    if not url:
+        return url or ""
+    try:
+        parts = urlsplit(url)
+        pairs = parse_qsl(parts.query, keep_blank_values=True)
+    except ValueError:
+        return redact(url)
+    if pairs:
+        masked = [(k, MASK if k.lower() in SENSITIVE_QUERY_KEYS else v) for k, v in pairs]
+        query = urlencode(masked, safe="*/:")
+    else:
+        query = parts.query
+    return redact(urlunsplit((parts.scheme, parts.netloc, parts.path, query, "")))

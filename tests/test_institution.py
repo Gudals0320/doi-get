@@ -115,3 +115,18 @@ def test_no_institution_values_in_code():
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert "hanyang" not in text and "openathens.net" not in text, path
+
+
+def test_pages_loaded():
+    pages = load_institution("seoul").pages
+    assert "OpenAthens: 404" in pages.not_found
+    assert any(u.startswith("https://login.openathens.net/") for u in pages.login_urls)
+
+
+def test_pages_optional_and_checked():
+    data = good()
+    assert parse_institution(data).pages.not_found == ()
+    data["pages"] = {"not_found": ["x", ""], "bogus": []}
+    with pytest.raises(InstitutionError) as e:
+        parse_institution(data)
+    assert "pages.not_found" in str(e.value) and "pages.bogus" in str(e.value)

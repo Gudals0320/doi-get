@@ -22,6 +22,15 @@ class InstitutionError(Exception):
 
 
 @dataclass(frozen=True)
+class Pages:
+    """학외접속(OpenAthens) 화면을 알아보는 문구와 주소. 문구는 제목·보이는 글에서 찾는다."""
+
+    not_found: tuple[str, ...] = ()  # 모르는 출판사 주소에 내는 화면
+    login: tuple[str, ...] = ()  # 세션이 없어 로그인으로 떨어진 화면
+    login_urls: tuple[str, ...] = ()  # 로그인 화면 주소의 앞부분
+
+
+@dataclass(frozen=True)
 class Institution:
     campus: str  # seoul, erica
     name: str
@@ -35,6 +44,7 @@ class Institution:
     branch_id: int
     return_url_type: str
     redirector: str  # {url} 자리가 있는 학외접속 주소 틀
+    pages: Pages = Pages()
 
     def api_url(self, path: str) -> str:
         return self.api_base + path
@@ -72,6 +82,7 @@ _OPENATHENS = {
     "redirector": str,
 }
 _TABLES = {"library": _LIBRARY, "openathens": _OPENATHENS}
+_PAGES = ("not_found", "login", "login_urls")  # [pages]는 없어도 된다
 
 
 def parse_institution(data: Mapping[str, Any], *, source: str = "기관 설정") -> Institution:
@@ -102,7 +113,7 @@ def parse_institution(data: Mapping[str, Any], *, source: str = "기관 설정")
             out[key] = value.strip() if typ is str else value
         return out
 
-    top = take(data, _TOP, "", frozenset(_TABLES))
+    top = take(data, _TOP, "", frozenset(_TABLES) | {"pages"})
     tables: dict[str, dict[str, Any]] = {}
     for name, spec in _TABLES.items():
         table = data.get(name)
@@ -144,6 +155,8 @@ def parse_institution(data: Mapping[str, Any], *, source: str = "기관 설정")
                 f" (받은 값: {r!r})"
             )
 
+    pages = _pages(data.get("pages", {}), errors)
+
     if errors:
         raise InstitutionError(f"{source}: " + "; ".join(errors))
     return Institution(
@@ -159,7 +172,26 @@ def parse_institution(data: Mapping[str, Any], *, source: str = "기관 설정")
         branch_id=oa["branch_id"],
         return_url_type=oa["return_url_type"],
         redirector=oa["redirector"],
+        pages=pages,
     )
+
+
+def _pages(table: Any, errors: list[str]) -> Pages:
+    if not isinstance(table, Mapping):
+        errors.append("[pages]는 표여야 합니다")
+        return Pages()
+    for key in sorted(set(table) - set(_PAGES)):
+        errors.append(f"모르는 키 'pages.{key}'")
+    out: dict[str, tuple[str, ...]] = {}
+    for key in _PAGES:
+        value = table.get(key, [])
+        if not isinstance(value, list) or any(
+            not isinstance(v, str) or not v.strip() for v in value
+        ):
+            errors.append(f"'pages.{key}'는 비어 있지 않은 문자열의 목록이어야 합니다")
+            continue
+        out[key] = tuple(v.strip() for v in value)
+    return Pages(**out)
 
 
 def load_all(folder: Any = None) -> dict[str, Institution]:
