@@ -11,8 +11,8 @@ DOI
  └─ resolve      표준 DOI 형식으로 정리, Crossref에서 출판사·저널·제목
  └─ openaccess   Unpaywall에 공개 버전이 있으면 여기서 OPEN_ACCESS (설정으로 끌 수 있음)
  └─ 캠퍼스마다 (--campus auto면 서울 → ERICA)
-     ├─ auth      저장한 세션이 살아 있으면 쓰고, 만료됐으면 한양 SSO 로그인
-     ├─ institution  논문 주소를 그 캠퍼스의 학외접속 주소로 변환
+     ├─ auth      도서관 토큰이 살아 있으면 쓰고, 만료됐으면 로그인 API. 그 캠퍼스 지점으로 OpenAthens 세션을 연다
+     ├─ institution  논문 주소를 학외접속 주소(redirector)로 변환
      ├─ fetch     세션이 살아 있으면 HTTP, 아니면 브라우저로 페이지 열기
      ├─ locate    citation_pdf_url 태그 → 출판사별 규칙으로 PDF 주소 찾기
      └─ verdict   판정. 서울이 NOT_SUBSCRIBED일 때만 ERICA로 넘어가고, 그 밖의 결과는 바로 낸다
@@ -23,13 +23,22 @@ DOI
 
 ## 학외접속 경로
 
-로그인 없이 도서관 사이트 코드와 리디렉션으로 확인한 것. 로그인 뒤 구간은 아직 따라가지 않았다(PLAN).
+실제 로그인으로 따라가 확인한 것. 주소 앞부분을 바꾸는 프록시가 아니라 OpenAthens 기관 인증이다. 두 캠퍼스는 같은 계정, 같은 도서관 API를 쓰고 OpenAthens 세션을 어느 지점으로 여느냐만 다르다.
 
-- 두 캠퍼스 모두 주소 앞부분을 바꾸는 프록시가 아니라 OpenAthens(EBSCO 경유)를 쓴다.
-- 주소 규칙: `https://gssapps.ebsco-gss.net/openathens/redirector/<기관 번호>?url=<논문 주소>`. 기관 번호는 서울 `81401085`, ERICA `81401088`.
-- 이 주소는 `go.openathens.net/redirector/hanyang.ac.kr`를 거쳐 출판사의 기관 로그인으로 넘어간다(Elsevier는 `auth.elsevier.com/ShibAuth/institutionLogin`, 기관 식별자 `https://idp.hanyang.ac.kr/entity`). 두 기관 번호 모두 여기까지는 같은 곳으로 간다.
-- 도서관 사이트는 서울 `lib.hanyang.ac.kr`, ERICA `information.hanyang.ac.kr`이고 API는 둘 다 `https://lib.hanyang.ac.kr/pyxis-api`를 쓴다. 지점 번호는 서울 3, ERICA 9.
-- 도서관 사이트는 로그인 토큰과 지점 번호로 OpenAthens 세션 시작 주소(`sessionInitiatorUrl`)를 받아 그리로 보낸다. 캠퍼스 구분은 이 지점 번호에 실리는 것으로 보인다.
+1. 로그인: `POST https://lib.hanyang.ac.kr/pyxis-api/api/login`, JSON `{loginId, password, isFamilyLogin: false, isMobile: false}`. 성공이면 `code`가 `success.loggedIn`이고 `data.accessToken`이 온다. 화면 폼이나 포털 SSO 리디렉션은 없다.
+2. 토큰 쓰기: 요청 머리 `pyxis-auth-token`. 살아 있는지는 `POST /pyxis-api/api/validate`로 본다(`success.loggedIn` 또는 `error.authentication.needLogin`).
+3. OpenAthens 세션 시작: `POST /pyxis-api/<홈페이지 번호>/api/oa-auth`, JSON `{returnUrlType, branchId, returnUrlPath}`. 응답의 `data.data.sessionInitiatorUrl`(`login.openathens.net/account/sso?t=…`)을 브라우저로 열면 그 지점의 OpenAthens 세션이 생긴다.
+
+   | 캠퍼스 | 홈페이지 번호 | `branchId` | `returnUrlType` | OpenAthens에 보이는 소속 |
+   |---|---|---|---|---|
+   | 서울 | 1 | 3 | `PAIKNAM_PROXY` | 백남 (PAIKNAM) |
+   | ERICA | 2 | 9 | `ERICA_PROXY` | 에리카 (ERICA) |
+
+   서울 소속 계정으로 두 지점의 세션이 모두 열린다.
+4. 논문 열기: `https://go.openathens.net/redirector/hanyang.ac.kr?url=<논문 주소>`. 출판사의 기관 로그인(SAML, 자동 제출 폼)을 거쳐 논문 페이지로 돌아온다. 기관 식별자는 `https://idp.hanyang.ac.kr/entity`.
+5. 확인된 출판사: Nature는 끝까지 된다(페이지에 `citation_pdf_url`, PDF 주소가 `application/pdf`와 `%PDF`로 응답). redirector가 받아 주는 주소는 Elsevier, Springer, IEEE, Wiley, Taylor & Francis이고, ACS 주소와 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다).
+
+도서관 사이트가 만드는 `gssapps.ebsco-gss.net/openathens/redirector/<번호>?url=` 주소(서울 81401085, ERICA 81401088)는 세션을 연 뒤 위 4번 주소로 넘기는 포장이고, 일부 주소를 404로 만든다. 쓰지 않는다.
 
 ## 폴더
 
@@ -44,11 +53,12 @@ src/doi_get/
   institutions/     기관 설정 파일(패키지에 함께 싣는다): hanyang-seoul.toml, hanyang-erica.toml
   auth/
     credentials.py  환경변수 → OS 보안 저장소 순서로 자격증명 읽기
-    sso.py          한양 SSO 로그인 폼 자동화(Playwright), 2단계 인증 감지
-    session.py      쿠키 저장·읽기, 만료 판정
+    library.py      도서관 로그인 API, 토큰 확인
+    openathens.py   캠퍼스 지점으로 OpenAthens 세션 시작
+    session.py      토큰·쿠키 저장·읽기, 만료 판정
   fetch/
-    http.py         저장한 쿠키로 하는 가벼운 요청
-    browser.py      Playwright로 여는 경로
+    http.py         도서관 API와 PDF 머리 확인에 쓰는 요청
+    browser.py      출판사 구간을 여는 Playwright 경로
     ratelimit.py    요청 간격
   locate.py         citation_pdf_url 태그 읽기, 없으면 publishers로 넘긴다
   publishers/       출판사별 PDF 주소 규칙(출판사마다 파일 하나)
