@@ -201,7 +201,8 @@ def test_challenge_passes_in_new_window():
     repl, w, api, hooks, trail = setup(
         open=[challenge(), article()], front=[front()], fpoll=[challenge(), light]
     )
-    snap = session(repl, w, notes).open("https://a.example/x")
+    asked = "https://www.sciencedirect.com/science/article/pii/S0092867418301545/pdfft?md5=EXAMPLE"
+    snap = session(repl, w, notes).open(asked)
     assert is_challenge(snap) is None
     assert notes == [NOTICE_POPUP.format(seconds=6)]
     assert notes[0].startswith("마우스 옆에 뜬 작은 Aside 창에서 사람 확인을 눌러 주세요(6초")
@@ -224,8 +225,35 @@ def test_challenge_passes_in_new_window():
     ]
     assert ("launch", EXE, "--new-window", URL) in api.calls  # 확인 화면 주소를 띄운다
     assert repl.calls[2] == ("front", {"url": URL})
-    assert repl.calls[-2] == ("open", {"url": "https://a.example/x"})  # 처음 주소로 다시 연다
+    assert repl.calls[-2] == ("open", {"url": asked})  # 같은 호스트면 처음 주소로 다시 연다
     assert hooks.hooks == [] and touched(api, USER.handle) == []
+
+
+def test_reopen_url_rules():
+    start = "https://login.example/account/sso?t=EXAMPLE-ONE-TIME"
+    article_url = "https://pub.example/article/1"
+    # 같은 호스트에서 확인 화면이 떴으면 연 주소를 다시 연다
+    assert aside.reopen_url(article_url, article_url + "?chk=1", article_url) == article_url
+    # 일회용 세션 시작 주소를 열다가 출판사에서 떴으면 앞쪽 탭이 닿은 주소로 연다
+    assert aside.reopen_url(start, "https://pub.example/sso?x=1", article_url) == article_url
+    # 닿은 주소를 모르면 확인 화면이 뜬 주소로 연다
+    assert aside.reopen_url(start, article_url, "") == article_url
+
+
+def test_challenge_after_session_start_reopens_where_it_passed():
+    # 세션 시작 주소(일회용)를 열었는데 출판사 논문 주소에서 확인 화면이 떴다
+    start = "https://login.example/account/sso?t=EXAMPLE-ONE-TIME"
+    landed = "https://www.sciencedirect.com/science/article/pii/S0092867418301545"
+    light = {**article(), "html": ""}
+    repl, w, api, _, _ = setup(
+        open=[challenge(landed), article()], front=[front()], fpoll=[challenge(landed), light]
+    )
+    snap = session(repl, w, []).open(start)
+    assert is_challenge(snap) is None
+    assert ("launch", EXE, "--new-window", landed) in api.calls
+    again = repl.calls[-2]
+    assert again[0] == "open" and again[1]["url"] == light["url"]
+    assert "sso?t=" not in again[1]["url"]  # 일회용 주소를 다시 열지 않는다
 
 
 def test_challenge_timeout_closes_window_and_blocks():

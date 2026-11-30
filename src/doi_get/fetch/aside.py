@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from ..judge import PDF_TYPE, is_challenge
 from ..redact import redact, redact_url
@@ -434,6 +435,19 @@ class AsideBrowser:
             repl.close()
 
 
+def reopen_url(asked: str, landed: str, passed: str) -> str:
+    """사람 확인을 넘긴 뒤 이 부품의 탭으로 다시 열 주소.
+
+    확인 화면이 연 주소와 같은 호스트에서 떴으면 연 주소를 다시 연다(PDF 주소, 논문 주소).
+    다른 호스트에서 떴으면 연 주소는 일회용 세션 시작 주소다(출판사로 넘어간 뒤에 확인 화면이
+    뜬 경우). 다시 쓸 수 없으니 앞쪽 탭이 확인을 넘겨 닿은 주소로 열고, 그것을 모르면 확인
+    화면이 뜬 주소로 연다.
+    """
+    if urlsplit(asked).hostname == urlsplit(landed).hostname:
+        return asked
+    return passed or landed
+
+
 def _to_stderr(message: str) -> None:
     # --json 출력(표준 출력)을 더럽히지 않게 표준 오류로 낸다
     print(message, file=sys.stderr, flush=True)
@@ -488,10 +502,9 @@ class AsideSession:
         if phrase is None:
             return data
         log.info("사람 확인 화면('%s'): 사용자를 기다립니다", phrase)
+        landed = str(data.get("url") or url)
         try:
-            front = self.present_challenge(
-                phrase, str(data.get("url") or url), str(data.get("title") or "")
-            )
+            front = self.present_challenge(phrase, landed, str(data.get("title") or ""))
             deadline = self._clock() + self._wait_s
             while self._clock() < deadline:
                 light = self._repl.call("fpoll" if front else "poll")
@@ -503,9 +516,10 @@ class AsideSession:
                     if not front:
                         return self._repl.call("read")
                     # 통과 쿠키가 프로필에 생겼다. 앞쪽 창이 PDF를 띄우거나 내려받기 전에 곧바로
-                    # 닫고, 이 부품의 탭으로 같은 주소를 다시 열어 판정을 잇는다
+                    # 닫고, 이 부품의 탭으로 다시 열어 판정을 잇는다
                     self.close_challenge()
-                    return self._repl.call("open", url=url)
+                    again = reopen_url(url, landed, str(light.get("url") or ""))
+                    return self._repl.call("open", url=again)
             else:
                 log.info("%d초 안에 사람 확인 화면이 넘어가지 않았습니다", round(self._wait_s))
         finally:
