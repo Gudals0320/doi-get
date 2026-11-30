@@ -38,7 +38,7 @@ doi-get vault set|clear        # 자격증명 저장/삭제
 | `OPEN_ACCESS` | 인증 없이 받을 수 있음 | 공개 PDF 주소 |
 | `NOT_SUBSCRIBED` | 서울과 ERICA 모두 구독하지 않거나 해당 연도가 구독 범위 밖 | 출판사·저널 이름, 시도한 경로, 대안(원문복사서비스, 저자 요청, 오픈 액세스 버전) |
 | `AUTH_FAILED` | 로그인 실패(비밀번호 오류, 계정 잠금, 2단계 인증 요구) | 원인과 `vault set` 안내 |
-| `BLOCKED` | 봇 차단, 캡차, 출판사의 비정상 접근 차단 | 잠시 뒤 재시도 안내, 반복되면 수동 처리 |
+| `BLOCKED` | 봇 차단, 캡차, 출판사의 비정상 접근 차단 | 직접 열 학외접속 주소(브라우저에서 열고 도서관 계정으로 로그인), 잠시 뒤 재시도 안내 |
 | `NOT_FOUND` | DOI가 없거나 PDF 위치를 찾지 못함 | DOI 확인, 지원하지 않는 출판사 표시 |
 | `ERROR` | 네트워크 오류 등 | 상세 내용은 로그로 |
 
@@ -75,7 +75,7 @@ doi-get vault set|clear        # 자격증명 저장/삭제
 | 로그·출력 | 자격증명과 쿠키 값을 남기지 않는다(마스킹) | 유출 방지 |
 | 언어·배포 | Python 3.11 이상, PyPI 패키지(`pipx install doi-get`, `uv tool install doi-get`) | 세 OS에 같은 방법으로 설치한다 |
 | 브라우저 설치 | 브라우저가 없으면 `ERROR`와 함께 doi-get이 깔린 파이썬으로 칠 설치 명령(`<파이썬 경로> -m playwright install chromium`)을 안내한다 | 패키지에 브라우저가 들어 있지 않고, pipx와 uv tool은 `playwright` 명령을 PATH에 두지 않는다 |
-| 설정 파일 | `~/.config/doi-get/config.toml`(Windows는 `%APPDATA%`). 캠퍼스 순서, 오픈 액세스 확인 사용 여부, 요청 속도 제한, 다운로드 폴더(v1) | |
+| 설정 파일 | `~/.config/doi-get/config.toml`(Windows는 `%APPDATA%`). 캠퍼스 순서, 오픈 액세스 확인 사용 여부, 요청 속도 제한, 차단 대체 경로의 실제 브라우저(`fallback_browser`), 다운로드 폴더(v1) | |
 | 기관 확장 | 기관마다 설정 파일 하나(`hanyang-seoul.toml`, `hanyang-erica.toml`)에 로그인 방식, 학외접속 주소 규칙, 판정 문구를 담는다 | 다른 학교를 코드 수정 없이 추가한다 |
 | 요청 속도 | 기본 3~5초 간격. 대량 다운로드 기능을 두지 않는다 | 출판사가 과도한 다운로드를 감지하면 기관 전체가 차단될 수 있다 |
 | 캡차·사람 확인 | 기계로 풀거나 우회하지 않는다(스텔스, 지문 위장, 자동 풀이 없음). 사람이 넘기지 않으면 `BLOCKED`로 보고한다 | 같은 까닭 |
