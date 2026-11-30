@@ -74,7 +74,7 @@ doi-get vault set|clear        # 자격증명 저장/삭제
 | 세션 쿠키 자리 | OS 사용자 설정 폴더(Windows `%APPDATA%\\doi-get\\session\\`) | 리포 밖이고 개인 권한으로만 읽힌다 |
 | 로그·출력 | 자격증명과 쿠키 값을 남기지 않는다(마스킹) | 유출 방지 |
 | 언어·배포 | Python 3.11 이상, PyPI 패키지(`pipx install doi-get`, `uv tool install doi-get`) | 세 OS에 같은 방법으로 설치한다 |
-| 브라우저 설치 | 첫 실행 때 `playwright install chromium`을 안내한다 | 패키지에 브라우저가 들어 있지 않다 |
+| 브라우저 설치 | 브라우저가 없으면 `ERROR`와 함께 doi-get이 깔린 파이썬으로 칠 설치 명령(`<파이썬 경로> -m playwright install chromium`)을 안내한다 | 패키지에 브라우저가 들어 있지 않고, pipx와 uv tool은 `playwright` 명령을 PATH에 두지 않는다 |
 | 설정 파일 | `~/.config/doi-get/config.toml`(Windows는 `%APPDATA%`). 캠퍼스 순서, 오픈 액세스 확인 사용 여부, 요청 속도 제한, 다운로드 폴더(v1) | |
 | 기관 확장 | 기관마다 설정 파일 하나(`hanyang-seoul.toml`, `hanyang-erica.toml`)에 로그인 방식, 학외접속 주소 규칙, 판정 문구를 담는다 | 다른 학교를 코드 수정 없이 추가한다 |
 | 요청 속도 | 기본 3~5초 간격. 대량 다운로드 기능을 두지 않는다 | 출판사가 과도한 다운로드를 감지하면 기관 전체가 차단될 수 있다 |

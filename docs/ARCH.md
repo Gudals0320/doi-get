@@ -76,7 +76,7 @@ src/doi_get/
     session.py      토큰 저장·읽기(`TokenStore`), 살아 있는 토큰 얻기(`get_live_token`: 만료되면 다시 로그인)
   fetch/
     http.py         요청 간격을 지키는 HTTP 부품(`HttpClient`, `make_client`)
-    browser.py      출판사 구간을 여는 Playwright 부품(`PlaywrightBrowser`). 캠퍼스마다 새 컨텍스트, 페이지 스냅샷, PDF는 앞부분만 보고 버린다
+    browser.py      출판사 구간을 여는 Playwright 부품(`PlaywrightBrowser`). 캠퍼스마다 새 컨텍스트, 페이지 스냅샷, PDF는 앞부분만 보고 버린다. 브라우저가 없으면 설치 명령을 안내한다
     ratelimit.py    요청 간격
   locate.py         citation_pdf_url 태그 읽기, 없으면 publishers로 넘긴다
   judge.py          받은 내용으로 분류: PDF인지(`is_pdf`), 아니면 차단·OpenAthens 404·로그인 화면·구독 권유(`classify`)
@@ -86,6 +86,7 @@ src/doi_get/
 tests/
   fixtures/         저장해 둔 예시 응답(crossref, unpaywall, library, pages)
   browser_fakes.py, library_fakes.py   가짜 브라우저·가짜 도서관 서버
+  test_acceptance.py   BRIEF의 v0 수용 기준 여섯 가지를 cli까지
 scripts/dev_run.py   개발용 실행(secret-run이 준 이름을 도구가 읽는 환경변수로 옮긴다). 패키지에 싣지 않는다
 docs/               BRIEF, ARCH, PLAN
 ```
