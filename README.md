@@ -12,21 +12,18 @@ v0는 **PDF 파일을 저장하지 않는다.** 판정과 PDF 주소까지만 �
 
 ## 설치
 
-Python 3.11 이상이 필요하다. 둘 중 하나로 설치한다.
+Python 3.11 이상과 uv가 필요하다. 공개 배포(PyPI)는 하지 않으므로 저장소를 받아 설치한다.
 
 ```
-uv tool install doi-get --with-executables-from playwright
-playwright install chromium
-```
-
-```
-pipx install doi-get --include-deps
+git clone https://github.com/Gudals0320/doi-get
+cd doi-get
+uv tool install . --with-executables-from playwright
 playwright install chromium
 ```
 
 출판사 페이지는 Playwright가 띄우는 Chromium으로 연다. 패키지에 브라우저가 들어 있지 않아 위 둘째 줄로 한 번 받아야 한다.
 
-`uv tool install doi-get`이나 `pipx install doi-get`처럼 덧붙임 없이 설치하면 `playwright` 명령이 PATH에 생기지 않는다. 이때는 브라우저가 필요한 순간 doi-get이 `ERROR`와 함께 그 설치 환경의 파이썬으로 칠 명령을 그대로 알려 준다. 예(Windows, uv tool):
+`uv tool install .`처럼 덧붙임 없이 설치하면 `playwright` 명령이 PATH에 생기지 않는다. 이때는 브라우저가 필요한 순간 doi-get이 `ERROR`와 함께 그 설치 환경의 파이썬으로 칠 명령을 그대로 알려 준다. 예(Windows, uv tool):
 
 ```
 [ERROR] 오류가 났습니다: 브라우저(Chromium)가 설치돼 있지 않습니다. 이 명령을 한 번 실행하세요: C:\Users\<사용자>\AppData\Roaming\uv\tools\doi-get\Scripts\python.exe -m playwright install chromium

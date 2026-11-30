@@ -26,6 +26,10 @@ DOI 하나로 한양대 기관 인증을 거쳐 논문 PDF를 받는 명령줄 �
 - 실행: `secret-run doi-get -- uv run python scripts/dev_run.py <DOI> --json`. 오픈 액세스 확인을 끄려면 `DOIGET_CONFIG_DIR`을 `open_access = false`인 임시 설정 폴더로 준다.
 - 확인된 DOI: `10.1038/nature14539`는 서울·ERICA 모두 `OK`, `10.1038/s44221-023-00112-6`은 둘 다 `NOT_SUBSCRIBED`, `10.1007/s11263-015-0816-y`(Springer)는 `OK`, `10.1016/j.cell.2018.02.010`(Elsevier)과 `10.1080/01621459.2020.1759990`(Taylor & Francis)은 Aside로 `OK`, `10.1371/journal.pone.0000308`은 `OPEN_ACCESS`.
 
+## 저장소
+
+- 원격은 GitHub private 저장소 `Gudals0320/doi-get`이다. 공개로 바꾸거나 PyPI에 올리지 않는다(사용자 결정). 이름·학번·이메일·IP 같은 개인 값과 실제 토큰을 예시 응답·문서·커밋 메시지에 넣지 않는다.
+
 ## 규칙
 
 - 자격증명, 쿠키, 받은 PDF를 리포에 두지 않는다. 로그와 출력에 자격증명·쿠키 값을 남기지 않는다.
