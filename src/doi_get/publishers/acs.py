@@ -44,12 +44,9 @@ PUBLISHER = Publisher(
     hosts=("pubs.acs.org",),
     article_url=article_url,
     pdf_url=pdf_url,
+    blocks_automation=True,
     phrases=Phrases(
-        # Cloudflare 확인 화면(제목 'Just a moment...'은 COMMON에 있다)
-        blocked=(
-            "performing security verification",
-            "verifies you are not a bot",
-        ),
+        # Cloudflare 확인 화면 문구는 COMMON에 있다
         not_subscribed=(
             "purchase options",
             "log in to access",

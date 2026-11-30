@@ -30,11 +30,14 @@ def article_url(url: str) -> str | None:
 
 
 def pdf_url(page: PageSnapshot) -> str | None:
-    """citation_pdf_url이 없을 때: /doi/pdf/<DOI>?download=true."""
+    """citation_pdf_url이 없을 때: /doi/pdf/<DOI>(논문 페이지의 PDF 단추와 같은 주소).
+
+    ?download=true를 붙이면 브라우저가 파일로 내려받아 버린다(탭이 닫히고 내려받기 폴더에 남는다).
+    """
     doi = doi_of(page.url)
     if doi is None and (m := _META_DOI.search(page.html)):
         doi = html.unescape(m[1]).strip()
-    return f"{TANDF}pdf/{doi}?download=true" if doi else None
+    return f"{TANDF}pdf/{doi}" if doi else None
 
 
 PUBLISHER = Publisher(
@@ -42,12 +45,9 @@ PUBLISHER = Publisher(
     hosts=("tandfonline.com",),
     article_url=article_url,
     pdf_url=pdf_url,
+    blocks_automation=True,
     phrases=Phrases(
-        # Cloudflare 확인 화면(제목 'Just a moment...'은 COMMON에 있다)
-        blocked=(
-            "performing security verification",
-            "verifies you are not a bot",
-        ),
+        # Cloudflare 확인 화면 문구는 COMMON에 있다
         not_subscribed=(
             "restore content access",
             "purchase this article",

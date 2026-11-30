@@ -140,14 +140,14 @@ def test_wiley_rule():
 def test_tandf_rule():
     snap = PageSnapshot(url="https://www.tandfonline.com/doi/full/10.1080/01621459.2020.1759990")
     assert tandf.pdf_url(snap) == (
-        "https://www.tandfonline.com/doi/pdf/10.1080/01621459.2020.1759990?download=true"
+        "https://www.tandfonline.com/doi/pdf/10.1080/01621459.2020.1759990"
     )
     meta = PageSnapshot(
         url="https://www.tandfonline.com/toc/x",
         html='<meta name="dc.Identifier" scheme="doi" content="10.1080/00207543.2020.1743894">',
     )
     assert tandf.pdf_url(meta) == (
-        "https://www.tandfonline.com/doi/pdf/10.1080/00207543.2020.1743894?download=true"
+        "https://www.tandfonline.com/doi/pdf/10.1080/00207543.2020.1743894"
     )
     assert tandf.pdf_url(PageSnapshot(url="https://www.tandfonline.com/")) is None
 

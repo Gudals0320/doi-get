@@ -27,6 +27,7 @@ class Config:
     unpaywall_email: str | None = None
     request_interval: tuple[float, float] = (3.0, 5.0)  # 초, (최소, 최대)
     download_dir: Path | None = None  # v1에서 쓴다
+    fallback_browser: str = "auto"  # 차단 대체 경로의 실제 브라우저(auto: 있으면 쓴다, none: 끈다)
 
 
 KEYS = frozenset(Config.__dataclass_fields__)
@@ -131,10 +132,25 @@ def _download_dir(value: Any) -> Path:
     return Path(value).expanduser()
 
 
+def fallback_browsers() -> tuple[str, ...]:
+    """fallback_browser에 쓸 수 있는 값: auto, 실제 브라우저 이름들(fetch/real.py의 표), none."""
+    from .fetch.real import BUILDERS  # 늦게 읽는다(fetch가 config를 읽으므로)
+
+    return ("auto", *BUILDERS, "none")
+
+
+def _fallback_browser(value: Any) -> str:
+    choices = fallback_browsers()
+    if value not in choices:
+        raise ValueError(f"{', '.join(map(repr, choices))} 가운데 하나여야 합니다")
+    return value
+
+
 _CHECKS = {
     "campus_order": _campus_order,
     "open_access": _open_access,
     "unpaywall_email": _unpaywall_email,
     "request_interval": _request_interval,
     "download_dir": _download_dir,
+    "fallback_browser": _fallback_browser,
 }

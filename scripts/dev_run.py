@@ -21,18 +21,23 @@ def _dump_to(folder: str) -> None:
     import json
     from pathlib import Path
 
-    from doi_get.fetch import browser
+    from doi_get.fetch import aside, browser
     from doi_get.redact import redact, redact_url
 
     out = Path(folder)
     out.mkdir(parents=True, exist_ok=True)
     count = [0]
-    session = browser._PlaywrightSession
-    real_open, real_probe = session.open, session.probe_pdf
 
     def name(kind: str) -> Path:
         count[0] += 1
         return out / f"{count[0]:02d}-{kind}"
+
+    for session in (browser._PlaywrightSession, aside.AsideSession):
+        _patch(session, name, redact, redact_url, json)
+
+
+def _patch(session, name, redact, redact_url, json) -> None:  # type: ignore[no-untyped-def]
+    real_open, real_probe = session.open, session.probe_pdf
 
     def open_(self, url):  # type: ignore[no-untyped-def]
         snap = real_open(self, url)
@@ -57,6 +62,7 @@ def _dump_to(folder: str) -> None:
             "content_type": res.content_type,
             "head": res.head[:16].decode("latin-1"),
             "head_bytes": len(res.head),
+            "head_read": res.head_read,
         }
         name("pdf").with_suffix(".json").write_text(json.dumps(meta, indent=2), "utf-8")
         return res

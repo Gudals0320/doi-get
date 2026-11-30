@@ -2,12 +2,17 @@
 
 브라우저 부품(BrowserFactory)과 도서관 API 부품을 주입받는다.
 캠퍼스마다 브라우저 컨텍스트를 새로 연다.
+
+차단 대체 경로: 실제 브라우저(real_browser)가 있으면, 자동화 브라우저를 막는 출판사는 처음부터
+실제 브라우저로 열고, 그 밖의 출판사는 창 없는 브라우저가 BLOCKED로 끝날 때 한 번 더 연다.
+BLOCKED로 끝나면 사용자가 직접 열 학외접속 주소를 함께 낸다.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 from . import publishers
@@ -15,7 +20,14 @@ from .auth.credentials import Credentials, find_credentials
 from .auth.library import LibraryClient, LibraryError
 from .auth.openathens import session_initiator_url
 from .auth.session import TokenStore, get_live_token
-from .fetch.browser import Browser, BrowserError, BrowserFactory, PageSnapshot
+from .fetch.browser import (
+    DOWNLOAD,
+    Browser,
+    BrowserError,
+    BrowserFactory,
+    BrowserUnavailable,
+    PageSnapshot,
+)
 from .institution import Institution, load_institution
 from .judge import Screen, classify, is_pdf, probe_as_page
 from .locate import find_pdf_url
@@ -45,11 +57,13 @@ class CampusAccess:
         browser: BrowserFactory,
         library: Callable[[Institution], LibraryClient],
         *,
+        real_browser: BrowserFactory | None = None,
         store: TokenStore | None = None,
         credentials: Callable[[], Credentials | None] = find_credentials,
         institution: Callable[[str], Institution] = load_institution,
     ) -> None:
         self._browser = browser
+        self._real = real_browser
         self._library = library
         self._store = store
         self._credentials = credentials
@@ -63,23 +77,72 @@ class CampusAccess:
             )
         target = publishers.article_url(paper.url)
         library = self._library(inst)
+        pub = publishers.for_url(target)
         try:
             token = get_live_token(library, self._store, self._credentials).token
-            with self._browser.session() as browser:
-                for round_ in (1, 2):
+            out: Access | None = None
+            real = self._real
+            if real is not None and pub is not None and pub.blocks_automation:
+                log.info("%s는 자동화 브라우저를 막아 처음부터 실제 브라우저로 엽니다", pub.name)
+                try:
+                    out = self._attempt(real, inst, library, token, target, real=True)
+                except BrowserUnavailable as e:
+                    # 실제 브라우저가 뜨지 않았다: 없는 것처럼 창 없는 브라우저로 간다
+                    log.warning("실제 브라우저를 띄우지 못해 창 없는 브라우저로 엽니다: %s", e)
+                    real = None
+                except BrowserError as e:
+                    # 도중에 실패했다: 막힐 줄 아는 창 없는 브라우저로 다시 두드리지 않는다
+                    return Access(
+                        Code.ERROR, f"실제 브라우저에서 오류가 났습니다: {redact(str(e))}"
+                    )
+            if out is None:
+                out = self._attempt(self._browser, inst, library, token, target)
+                if out.code is Code.BLOCKED and real is not None:
+                    log.info("창 없는 브라우저가 막혀 실제 브라우저로 한 번 더 엽니다")
                     try:
-                        return self._once(browser, inst, library, token, target)
-                    except _Retry as e:
-                        if round_ == 2:
-                            return Access(
-                                Code.AUTH_FAILED,
-                                "OpenAthens 세션을 다시 열었지만 또 학외접속 로그인 화면"
-                                f"('{e.phrase}')으로 떨어졌습니다",
-                                url=redact_url(e.url),
-                            )
-                        log.info("학외접속 로그인 화면으로 떨어져 세션을 한 번 더 엽니다")
+                        out = self._attempt(real, inst, library, token, target, real=True)
+                    except BrowserError as e:
+                        log.warning("실제 브라우저를 쓰지 못했습니다: %s", e)
+                        out = replace(
+                            out,
+                            reason=f"{out.reason}. 실제 브라우저로 다시 열지 못했습니다"
+                            f"({redact(str(e))})",
+                        )
         except (LibraryError, BrowserError) as e:
             return Access(Code.ERROR, redact(str(e)))
+        if out.code is Code.BLOCKED:
+            # 사용자가 자기 브라우저에서 열 주소(일회용 값이 없는 redirector 주소)
+            return replace(out, manual_url=inst.redirect_url(target))
+        return out
+
+    def _attempt(
+        self,
+        factory: BrowserFactory,
+        inst: Institution,
+        library: LibraryClient,
+        token: str,
+        target: str,
+        *,
+        real: bool = False,
+    ) -> Access:
+        """브라우저 하나로 한 캠퍼스를 시도한다. 세션 시작 주소는 일회용이라 매번 새로 받는다."""
+        with factory.session() as browser:
+            for round_ in (1, 2):
+                try:
+                    out = self._once(browser, inst, library, token, target)
+                except _Retry as e:
+                    if round_ == 2:
+                        return Access(
+                            Code.AUTH_FAILED,
+                            "OpenAthens 세션을 다시 열었지만 또 학외접속 로그인 화면"
+                            f"('{e.phrase}')으로 떨어졌습니다",
+                            url=redact_url(e.url),
+                        )
+                    log.info("학외접속 로그인 화면으로 떨어져 세션을 한 번 더 엽니다")
+                    continue
+                if real and out.code is Code.BLOCKED:
+                    out = replace(out, reason=f"실제 브라우저에서도 {out.reason}")
+                return out
         raise AssertionError("닿지 않는 곳")
 
     def _once(
@@ -125,6 +188,16 @@ class CampusAccess:
         probe = browser.probe_pdf(pdf)
         if is_pdf(probe):
             return Access(Code.OK, url=where, pdf_url=redact_url(pdf))
+        if not probe.head_read:
+            # 내용 앞부분을 못 받았다: %PDF를 확인하지 못했으니 OK로 치지 않는다
+            if probe.content_type == DOWNLOAD:
+                why = "PDF 주소가 파일 내려받기로 열려 내용을 확인하지 못했습니다"
+            else:
+                why = (
+                    f"PDF 주소가 {probe.content_type or 'PDF'} 문서로 열렸지만 내용 앞부분을 "
+                    "읽지 못해 PDF인지 확인하지 못했습니다"
+                )
+            return Access(Code.NOT_FOUND, why, url=where)
 
         # PDF가 아니면 받은 화면의 문구로 나눈다
         got = probe_as_page(probe)

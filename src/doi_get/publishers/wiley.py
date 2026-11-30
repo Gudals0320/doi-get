@@ -40,17 +40,23 @@ def pdf_url(page: PageSnapshot) -> str | None:
     return f"{WOL}pdfdirect/{doi}" if doi else None
 
 
+def fix_pdf_url(url: str, page: PageSnapshot) -> str | None:
+    """citation_pdf_url의 /doi/pdf/(읽기 화면, text/html) → /doi/pdfdirect/(PDF)."""
+    doi = doi_of(url)
+    if doi and "/doi/pdfdirect/" not in url:
+        return f"{WOL}pdfdirect/{doi}"
+    return None
+
+
 PUBLISHER = Publisher(
     name="Wiley",
     hosts=("onlinelibrary.wiley.com", "doi.wiley.com"),
     article_url=article_url,
     pdf_url=pdf_url,
+    fix_pdf_url=fix_pdf_url,
+    blocks_automation=True,
     phrases=Phrases(
-        # Cloudflare 확인 화면(제목 'Just a moment...'은 COMMON에 있다)
-        blocked=(
-            "performing security verification",
-            "verifies you are not a bot",
-        ),
+        # Cloudflare 확인 화면 문구는 COMMON에 있다
         not_subscribed=(
             "purchase instant access",
             "get access to the full version of this article",

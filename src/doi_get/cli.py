@@ -6,7 +6,7 @@ import argparse
 import getpass
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import NoReturn
 
 import httpx
@@ -30,6 +30,7 @@ from .config import CAMPUS_LABELS, CAMPUSES, Config, ConfigError, load_config
 from .fetch.browser import BrowserFactory, PlaywrightBrowser
 from .fetch.http import make_client
 from .fetch.ratelimit import RateLimiter
+from .fetch.real import pick as pick_real_browser
 from .institution import InstitutionError, load_institution
 from .openaccess import UnpaywallFinder
 from .pipeline import Stages, StageVerdict, run
@@ -106,14 +107,24 @@ def build_stages(
     *,
     transport: httpx.BaseTransport | None = None,
     browser: BrowserFactory | None = None,
+    real_browser: Callable[[RateLimiter], BrowserFactory | None] | None = None,
 ) -> Stages:
-    """실제 단계를 조립한다. 시험은 transport(HTTP)와 browser(가짜 브라우저)를 넣는다."""
+    """실제 단계를 조립한다.
+
+    시험은 transport(HTTP), browser(가짜 창 없는 브라우저), real_browser(요청 간격 부품을
+    받아 가짜 실제 브라우저를 주는 함수)를 넣는다. 없으면 설정(fallback_browser)대로 고른다.
+    """
     limiter = RateLimiter(config.request_interval)
     client = make_client(config, transport=transport, limiter=limiter)
     library_http = httpx.Client(transport=transport, timeout=DEFAULT_TIMEOUT)
+    if real_browser is None:
+        real = pick_real_browser(config.fallback_browser, limiter)
+    else:
+        real = real_browser(limiter) if config.fallback_browser != "none" else None
     access = CampusAccess(
         browser if browser is not None else PlaywrightBrowser(limiter),
         lambda inst: LibraryClient(inst, client=library_http, limiter=limiter),
+        real_browser=real,
     )
     return Stages(
         resolve=CrossrefResolver(client),

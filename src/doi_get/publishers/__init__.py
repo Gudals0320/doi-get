@@ -23,6 +23,8 @@ class Phrases:
     blocked: tuple[str, ...] = ()  # 캡차·봇 차단 화면
     not_subscribed: tuple[str, ...] = ()  # 구매·구독·기관 로그인 권유 화면
     blocked_urls: tuple[str, ...] = ()  # 끝 주소에 들어 있으면 차단 화면
+    # 사람이 누르면 넘어가는 확인 화면(차단으로도 본다). 실제 브라우저는 이 화면이면 기다린다
+    challenge: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,11 @@ class Publisher:
     article_url: Callable[[str], str | None] | None = None
     # citation_pdf_url이 없을 때 스냅샷에서 PDF 주소를 찾는다
     pdf_url: Callable[[PageSnapshot], str | None] | None = None
+    # citation_pdf_url이 PDF가 아닌 읽기 화면을 가리킬 때 고친다(None이면 그대로 쓴다)
+    fix_pdf_url: Callable[[str, PageSnapshot], str | None] | None = None
     phrases: Phrases = Phrases()
+    # 자동화 브라우저를 막는다고 알려진 출판사: 실제 브라우저가 있으면 처음부터 그것으로 연다
+    blocks_automation: bool = False
 
     def matches(self, url: str) -> bool:
         host = (urlsplit(url).hostname or "").lower()
@@ -42,17 +48,24 @@ class Publisher:
 
 # 출판사를 가리지 않는 문구(출판사 파일의 문구와 함께 쓴다)
 COMMON = Phrases(
-    blocked=(
-        "captcha",
+    challenge=(
+        # Cloudflare 확인 화면(영어·한국어)과 캡차
+        "just a moment...",
+        "잠시만 기다리십시오",
+        "performing security verification",
+        "verifies you are not a bot",
+        "checking your browser",
+        "checking if the site connection is secure",
+        "enable javascript and cookies to continue",
         "are you a robot",
         "verify you are human",
         "verify that you are human",
         "confirm you are human",
+        "사람인지 확인",
+        "captcha",
+    ),
+    blocked=(
         "unusual traffic",
-        "checking your browser",
-        "checking if the site connection is secure",
-        "enable javascript and cookies to continue",
-        "just a moment...",
         "request unsuccessful. incapsula",
         "you don't have permission to access",
         "you have been blocked",
@@ -105,6 +118,15 @@ def article_url(url: str) -> str:
     if pub is not None and pub.article_url is not None:
         return pub.article_url(url) or url
     return url
+
+
+@cache
+def challenge_phrases() -> tuple[str, ...]:
+    """모든 출판사와 COMMON의 사람 확인 문구(실제 브라우저가 기다릴 화면)."""
+    seen: dict[str, None] = dict.fromkeys(COMMON.challenge)
+    for p in all_publishers():
+        seen.update(dict.fromkeys(p.phrases.challenge))
+    return tuple(seen)
 
 
 def phrases_for(*urls: str | None) -> tuple[Phrases, ...]:

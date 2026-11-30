@@ -41,10 +41,15 @@ def citation_pdf_url(page: PageSnapshot) -> str | None:
 
 
 def find_pdf_url(page: PageSnapshot) -> str | None:
-    """PDF 주소. 못 찾으면 None."""
-    if url := citation_pdf_url(page):
-        return url
+    """PDF 주소. 못 찾으면 None.
+
+    citation_pdf_url이 읽기 화면을 가리키는 출판사는 규칙(fix_pdf_url)이 그 주소를 고친다.
+    """
     pub = publishers.for_url(page.url)
+    if url := citation_pdf_url(page):
+        if pub is not None and pub.fix_pdf_url is not None:
+            return pub.fix_pdf_url(url, page) or url
+        return url
     if pub is not None and pub.pdf_url is not None:
         return pub.pdf_url(page)
     return None

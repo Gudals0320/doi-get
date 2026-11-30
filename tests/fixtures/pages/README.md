@@ -24,4 +24,10 @@
 | `acs_pdf_blocked` | 실제 응답(`acs_article`의 citation_pdf_url, HTTP 403)의 주소·상태에 `acs_blocked`와 같은 꼴의 Cloudflare 화면을 머리로 넣음(그때 머리 전체는 저장하지 않았다) |
 | `acs_pdf` | `acs_article`의 PDF 주소가 PDF를 준다고 보고 손으로 만듦(실제로는 Cloudflare에 막혀 보지 못했다) |
 
+| `sciencedirect_article`, `sciencedirect_pdf` | 실제 응답(서울 세션으로 실제 브라우저 Aside에서 연 10.1016/j.cell.2018.02.010)을 줄임: citation 태그, 이 논문과 추천 논문의 `pdfft` 링크(md5·pid 값은 지움), 앞부분 글. PDF 주소의 서명 값은 지움 |
+| `sciencedirect_challenge` | ScienceDirect의 Cloudflare 사람 확인 화면(한국어 제목 "잠시만 기다리십시오…")을 본떠 손으로 만듦 |
+| `wiley_article`, `wiley_pdf` | 실제 응답(서울 세션으로 Aside에서 연 10.1002/anie.201915233)을 줄임: `citation_pdf_url`이 읽기 화면(`/doi/pdf/`)을 가리키고 PDF는 `/doi/pdfdirect/` |
+
+실제 브라우저(Aside)의 가짜는 `tests/aside_fakes.py`에 있고, 위 스냅샷을 aside repl이 돌려주는 꼴(dict)로 바꿔 쓴다.
+
 새 출판사(M4)는 `<출판사>_article`, `<출판사>_pdf`처럼 같은 꼴로 더한다.
