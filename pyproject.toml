@@ -1,0 +1,38 @@
+[project]
+name = "doi-get"
+dynamic = ["version"]
+description = "DOI 하나로 한양대 기관 인증을 거쳐 논문 PDF에 닿는 명령줄 도구"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+doi-get = "doi_get.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/doi_get/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/doi_get"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: 실제 네트워크를 쓰는 시험(기본 실행에서 뺀다)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
