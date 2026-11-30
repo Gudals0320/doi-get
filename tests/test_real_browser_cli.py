@@ -110,7 +110,8 @@ def test_blocking_publisher_opens_real_browser_first(use, net, capsys):
     data_ = json.loads(out)
     assert code == 0
     assert data_["code"] == "OK" and data_["campus"] == "seoul"
-    assert data_["pdf_url"] == f"{SD_ARTICLE}/pdfft?md5=***&pid=***"
+    # 결과의 PDF 주소는 열 수 있게 서명 값(md5, pid)까지 그대로 준다
+    assert data_["pdf_url"] == f"{SD_ARTICLE}/pdfft?md5=EXAMPLEMD5&pid=1-s2.0-EXAMPLE-main.pdf"
     assert data_["manual_url"] is None
     assert browser.used == []  # 막힐 줄 아는 창 없는 브라우저는 열지 않는다
     # 세션 시작 주소 → 논문(같은 출판사라 redirector를 따로 열지 않는다) → PDF 탭 → 앞부분
@@ -263,3 +264,18 @@ def test_no_one_time_values_in_output(use, capsys):
     secret = fixture("oa_auth_success")["data"]["data"]["sessionInitiatorUrl"]
     for text in (out, err):
         assert TOKEN not in text and secret not in text and "EXAMPLE-ONE-TIME-TOKEN" not in text
+
+
+def test_ok_pdf_url_is_openable_but_hides_login_values(use, capsys):
+    tab, head = sd_pdf()
+    article = sd_article()
+    signed = "pdfft?md5=EXAMPLEMD5&amp;pid=1-s2.0-EXAMPLE-main.pdf"
+    article["html"] = article["html"].replace(signed, signed + "&amp;token=SECRET-TOKEN")
+    repl = FakeRepl(open=[article, tab], head=[head])
+    use(repls=[repl])
+    code, out, err = run([CELL, "--json", "--verbose"], capsys)
+    got = json.loads(out)["pdf_url"]
+    assert code == 0
+    assert got == f"{SD_ARTICLE}/pdfft?md5=EXAMPLEMD5&pid=1-s2.0-EXAMPLE-main.pdf&token=***"
+    assert "SECRET-TOKEN" not in out and "SECRET-TOKEN" not in err
+    assert "EXAMPLEMD5" not in err  # 로그에서는 서명 값도 가린다

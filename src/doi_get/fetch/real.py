@@ -17,20 +17,25 @@ from .ratelimit import RateLimiter
 log = logging.getLogger(__name__)
 
 Notify = Callable[[str], None]
-BUILDERS: dict[str, Callable[[RateLimiter, Notify | None], BrowserFactory | None]] = {
-    "aside": lambda limiter, notify: aside.build(limiter, notify),
+# (요청 간격, 알림, 사람 확인 때 창을 옮길지) → 부품
+BUILDERS: dict[str, Callable[[RateLimiter, Notify | None, bool], BrowserFactory | None]] = {
+    "aside": lambda limiter, notify, popup: aside.build(limiter, notify, popup=popup),
 }
 
 
 def pick(
-    setting: str, limiter: RateLimiter, *, notify: Notify | None = None
+    setting: str,
+    limiter: RateLimiter,
+    *,
+    notify: Notify | None = None,
+    popup: bool = True,
 ) -> BrowserFactory | None:
-    """설정(fallback_browser)에 맞는 실제 브라우저. 끄거나 없으면 None."""
+    """설정(fallback_browser, challenge_popup)에 맞는 실제 브라우저. 끄거나 없으면 None."""
     if setting == "none":
         return None
     names = list(BUILDERS) if setting == "auto" else [setting]
     for name in names:
-        found = BUILDERS[name](limiter, notify)
+        found = BUILDERS[name](limiter, notify, popup)
         if found is not None:
             return found
     if setting != "auto":

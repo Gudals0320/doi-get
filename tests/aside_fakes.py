@@ -40,7 +40,7 @@ def pdf_tab(name):
 class FakeRepl:
     """동작마다 답을 차례로 꺼낸다. 답이 예외면 던진다. 부른 동작을 남긴다."""
 
-    def __init__(self, *, open=(), poll=(), read=(), head=()):
+    def __init__(self, *, open=(), poll=(), read=(), head=(), title=""):
         self.queues = {
             "open": list(open),
             "poll": list(poll),
@@ -49,18 +49,19 @@ class FakeRepl:
         }
         self.calls = []
         self.closed = False
+        self.title = title  # front가 돌려주는 탭 제목
 
     def call(self, op, **args):
         self.calls.append((op, args))
         if op == "close":
             return {"closed": True}
         if op == "front":
-            return {"front": True}
+            return {"front": True, "shown": True, "title": self.title}
         queue = self.queues[op]
         if not queue:
             raise AssertionError(f"각본에 없는 {op}")
         item = queue.pop(0)
-        if isinstance(item, Exception):
+        if isinstance(item, BaseException):
             raise item
         return item
 
@@ -83,7 +84,7 @@ class Clock:
         return self.now
 
 
-def aside_factory(*repls, notify=None, wait_s=10.0, used=None):
+def aside_factory(*repls, notify=None, wait_s=10.0, used=None, window=None):
     """cli.build_stages(real_browser=...)에 넣을 함수: session()마다 repl을 하나씩 쓴다."""
     queue = list(repls)
 
@@ -98,6 +99,8 @@ def aside_factory(*repls, notify=None, wait_s=10.0, used=None):
         return r
 
     def make(limiter):
-        return AsideBrowser(limiter, start=start, notify=notify, wait_s=wait_s, clock=Clock())
+        return AsideBrowser(
+            limiter, start=start, notify=notify, wait_s=wait_s, clock=Clock(), window=window
+        )
 
     return make

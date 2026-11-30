@@ -32,7 +32,7 @@ from .institution import Institution, load_institution
 from .judge import Screen, classify, is_pdf, probe_as_page
 from .locate import find_pdf_url
 from .pipeline import Access, Paper
-from .redact import redact, redact_url
+from .redact import public_url, redact, redact_url
 from .verdict import Code
 
 log = logging.getLogger(__name__)
@@ -187,7 +187,7 @@ class CampusAccess:
 
         probe = browser.probe_pdf(pdf)
         if is_pdf(probe):
-            return Access(Code.OK, url=where, pdf_url=redact_url(pdf))
+            return Access(Code.OK, url=where, pdf_url=public_url(pdf))
         if not probe.head_read:
             # 내용 앞부분을 못 받았다: %PDF를 확인하지 못했으니 OK로 치지 않는다
             if probe.content_type == DOWNLOAD:

@@ -6,11 +6,11 @@ import logging
 import re
 import threading
 from collections.abc import Iterable, Mapping
-from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, quote_plus, unquote_plus, urlencode, urlsplit, urlunsplit
 
 MASK = "***"
-# 주소의 이 쿼리 값은 한 번 쓰는 토큰이나 서명이라 로그·출력에 남기지 않는다
-SENSITIVE_QUERY_KEYS = frozenset(
+# 로그인·세션 값(일회용 토큰, SAML, 세션 번호): 로그에도 사용자에게 주는 결과에도 남기지 않는다
+SESSION_QUERY_KEYS = frozenset(
     {
         "t",
         "token",
@@ -26,13 +26,14 @@ SENSITIVE_QUERY_KEYS = frozenset(
         "session",
         "sessionid",
         "sid",
-        "md5",
-        "pid",
-        "x-amz-security-token",
-        "x-amz-signature",
-        "x-amz-credential",
     }
 )
+# 파일 주소의 서명 값: 그 주소를 여는 데 필요해 결과(pdf_url)에는 그대로 두고 로그에서만 가린다
+SIGNED_LINK_QUERY_KEYS = frozenset(
+    {"md5", "pid", "x-amz-security-token", "x-amz-signature", "x-amz-credential"}
+)
+# 로그에서 가리는 쿼리 값 전부
+SENSITIVE_QUERY_KEYS = SESSION_QUERY_KEYS | SIGNED_LINK_QUERY_KEYS
 SENSITIVE_HEADERS = frozenset({"cookie", "set-cookie", "authorization", "proxy-authorization"})
 
 _NAMES = r"set-cookie|cookie|proxy-authorization|authorization"
@@ -144,3 +145,25 @@ def redact_url(url: str | None) -> str:
     else:
         query = parts.query
     return redact(urlunsplit((parts.scheme, parts.netloc, parts.path, query, "")))
+
+
+def public_url(url: str | None) -> str:
+    """사용자에게 주는 결과의 주소(pdf_url). 열 수 있게 그대로 두되 로그인·세션 값과 비밀만 가린다.
+
+    가릴 값이 없으면 주소를 한 글자도 바꾸지 않는다(다시 인코딩하지 않는다).
+    """
+    if not url:
+        return url or ""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return redact(url)
+    if parts.query:
+        pieces = []
+        for piece in parts.query.split("&"):
+            key, eq, _ = piece.partition("=")
+            if eq and unquote_plus(key).lower() in SESSION_QUERY_KEYS:
+                piece = f"{key}={MASK}"
+            pieces.append(piece)
+        url = urlunsplit(parts._replace(query="&".join(pieces)))
+    return redact(url)
