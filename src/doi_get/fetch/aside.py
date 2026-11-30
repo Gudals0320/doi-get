@@ -4,7 +4,9 @@
 Playwright 꼴 자바스크립트 실행기)을 캠퍼스마다 하나 띄워 두고 한 줄씩 부른다. 쿠키는 사용자의
 브라우저 프로필에 남는다. 이 부품이 연 탭만 닫고, 다른 탭·기록·쿠키는 건드리지 않는다.
 
-사람 확인 화면이 뜨면 사용자에게 알리고 화면이 바뀔 때까지 기다리기만 한다. 누르거나 풀지 않는다.
+사람 확인 화면이 뜨면 그 화면을 새 작은 브라우저 창(앞쪽 탭)으로 사용자 앞에 내놓고 넘어갈 때까지
+기다리기만 한다. 누르거나 풀지 않는다. 이 부품의 탭(뒤쪽 탭)은 브라우저가 그리지 않아 확인 위젯이
+뜨지 않으므로, 넘어가면 앞쪽 창을 닫고 뒤쪽 탭으로 같은 주소를 다시 열어 판정을 잇는다.
 """
 
 from __future__ import annotations
@@ -42,10 +44,14 @@ TEXT_LIMIT = 200_000
 HTML_LIMIT = 3_000_000
 HEAD_BYTES = 1_024  # PDF 확인에 받는 앞부분
 MARK = "DOIGET:"
+FIND_MS = 15_000  # 띄운 앞쪽 탭을 찾는 최대 시간
 # 끝의 \a는 터미널 벨: 사용자가 다른 창에 있어도 알아채게 한다
 NOTICE = "Aside 창에서 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
-# 창을 마우스 옆으로 옮겼을 때
-NOTICE_POPUP = "마우스 옆에 뜬 창에서 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
+# 확인 화면 탭의 제목을 알 때(창을 띄우지 못했을 때)
+NOTICE_TAB = "Aside에서 '{title}' 탭을 열어 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
+# 확인 화면을 마우스 옆 새 작은 창으로 띄웠을 때
+NOTICE_POPUP = "마우스 옆에 뜬 작은 Aside 창에서 사람 확인을 눌러 주세요({seconds}초 기다립니다).\a"
+TITLE_MAX = 80
 
 # 사람 확인 위젯(보이게 스크롤만 한다)
 WIDGET = ", ".join(
@@ -80,7 +86,7 @@ def build(
 ) -> AsideBrowser | None:
     """aside 명령이 있으면 부품을 만든다(fetch/real.py의 표에 오른다).
 
-    popup이면 사람 확인 동안 Aside 창을 마우스 옆 작은 창으로 옮긴다(Windows에서만).
+    popup이면 사람 확인 화면을 마우스 옆 새 작은 Aside 창으로 띄운다(Windows에서만).
     """
     exe = find_executable()
     if exe is None:
@@ -100,16 +106,16 @@ class Repl(Protocol):
 # --- aside repl에 보내는 자바스크립트(한 줄씩 보내므로 // 주석을 쓰지 않는다) ---
 
 _INIT = r"""
-globalThis.__dg = {tab: null, chain: []};
+globalThis.__dg = {tab: null, front: null, frontId: null, known: [], chain: []};
 globalThis.__dgEsc = (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0");
 globalThis.__dgOut = (v) => {
   console.log("DOIGET:" + JSON.stringify(v).replace(/[\u007f-\uffff]/g, __dgEsc));
 };
-globalThis.__dgRead = async (full, textLimit, htmlLimit) => {
+globalThis.__dgRead = async (p, full, textLimit, htmlLimit) => {
   let last = null;
   for (let i = 0; i < 8; i++) {
     try {
-      const r = await page.evaluate((a) => {
+      const r = await p.evaluate((a) => {
         const nav = performance.getEntriesByType("navigation")[0];
         const ct = document.contentType || "";
         const isPdf = ct.toLowerCase().startsWith("application/pdf");
@@ -129,30 +135,37 @@ globalThis.__dgRead = async (full, textLimit, htmlLimit) => {
   }
   throw last || new Error("read failed");
 };
-globalThis.__dgSettle = async (maxMs, quietMs) => {
+globalThis.__dgSettle = async (p, maxMs, quietMs) => {
   const end = Date.now() + maxMs;
-  let last = page.url();
+  const track = p === __dg.tab;
+  let last = p.url();
   let since = Date.now();
   while (Date.now() < end) {
     await sleep(250);
-    const u = page.url();
+    const u = p.url();
     if (u !== last) {
       last = u;
       since = Date.now();
-      if (__dg.chain[__dg.chain.length - 1] !== u) { __dg.chain.push(u); }
+      if (track && __dg.chain[__dg.chain.length - 1] !== u) { __dg.chain.push(u); }
       continue;
     }
     if (Date.now() - since < quietMs) { continue; }
     let rs = null;
-    try { rs = await page.evaluate(() => document.readyState); }
+    try { rs = await p.evaluate(() => document.readyState); }
     catch (e) { since = Date.now(); continue; }
     if (rs !== "loading") { return; }
   }
 };
+globalThis.__dgDetach = async () => {
+  if (__dg.front) { try { await closeTab(__dg.front); } catch (e) {} }
+  __dg.front = null;
+  __dg.frontId = null;
+};
 globalThis.__dgClose = async () => {
+  await __dgDetach();
   if (__dg.tab) { try { await closeTab(__dg.tab); } catch (e) {} __dg.tab = null; }
 };
-globalThis.__dgHead = async (n) => page.evaluate(async (n) => {
+globalThis.__dgHead = async (n) => __dg.tab.evaluate(async (n) => {
   try {
     const range = {Range: "bytes=0-" + (n - 1)};
     const res = await fetch(location.href, {headers: range, credentials: "include"});
@@ -173,27 +186,85 @@ globalThis.__dgHead = async (n) => page.evaluate(async (n) => {
     return {status: res.status, content_type: res.headers.get("content-type"), head: s};
   } catch (e) { return {fetch_error: String(e)}; }
 }, n);
+globalThis.__dgFind = async (url, ms) => {
+  const want = new URL(url);
+  const known = new Set(__dg.known.map((t) => t.targetId));
+  const oldWin = new Set(__dg.known.map((t) => t.windowId));
+  const same = (t) => {
+    try { const u = new URL(t.url); return u.host === want.host && u.pathname === want.pathname; }
+    catch (e) { return false; }
+  };
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const all = await listBrowserTabs();
+    const fresh = all.filter((t) => !known.has(t.targetId) && !oldWin.has(t.windowId));
+    if (fresh.length > 1) { return null; }
+    if (fresh.length === 1 && same(fresh[0])) { return fresh[0]; }
+    await sleep(250);
+  }
+  return null;
+};
+globalThis.__dgShow = async (p, sel) => p.evaluate(async (sel) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let el = null;
+  for (let i = 0; i < 20; i++) {
+    el = document.querySelector(sel);
+    if (el && document.querySelectorAll("iframe").length > 0) { break; }
+    await wait(500);
+  }
+  if (el) { el.scrollIntoView({block: "center", inline: "center"}); }
+  const b = el ? el.getBoundingClientRect() : null;
+  return {
+    frames: document.querySelectorAll("iframe").length,
+    shown: !!el,
+    box: b ? [b.left, b.top, b.width, b.height].map(Math.round) : null,
+    view: [innerWidth, innerHeight],
+    visible: document.visibilityState === "visible"
+  };
+}, sel);
 __dgOut({ready: true});
 """
 
 _OPS = {
     "open": (
         "__dg.chain = []; await __dgClose(); __dg.tab = await openTab({url}); "
-        "if (!page) {{ __dg.tab = null; __dgOut({{gone: true}}); return; }} "
-        "__dg.chain.push(page.url()); await __dgSettle({settle}, {quiet}); "
-        "__dgOut(await __dgRead(true, {text}, {html}));"
+        "if (!__dg.tab || !page) {{ __dg.tab = null; __dgOut({{gone: true}}); return; }} "
+        "__dg.chain.push(__dg.tab.url()); await __dgSettle(__dg.tab, {settle}, {quiet}); "
+        "__dgOut(await __dgRead(__dg.tab, true, {text}, {html}));"
     ),
-    "poll": "await sleep({ms}); __dgOut(await __dgRead(false, 20000, 0));",
-    "read": "await __dgSettle({settle}, {quiet}); __dgOut(await __dgRead(true, {text}, {html}));",
+    "poll": "await sleep({ms}); __dgOut(await __dgRead(__dg.tab, false, 20000, 0));",
+    "read": (
+        "await __dgSettle(__dg.tab, {settle}, {quiet}); "
+        "__dgOut(await __dgRead(__dg.tab, true, {text}, {html}));"
+    ),
     "head": "__dgOut(await __dgHead({bytes}));",
     "close": "await __dgClose(); __dgOut({{closed: true}});",
+    # 앞쪽 탭: 띄우기 전 탭 목록을 적고(mark), 띄운 뒤 새 창에 생긴 그 주소의 탭을 붙인다(front)
+    "mark": (
+        "await __dgDetach(); "
+        "__dg.known = (await listBrowserTabs()).map((t) => ({{targetId: t.targetId, "
+        "windowId: t.windowId}})); __dgOut({{marked: __dg.known.length}});"
+    ),
     "front": (
-        "await page.bringToFront(); "
-        "const shown = await page.evaluate((sel) => {{ "
-        "const el = document.querySelector(sel); "
-        "if (el) {{ el.scrollIntoView({{block: 'center', inline: 'center'}}); }} "
-        "return !!el; }}, {widget}); "
-        "__dgOut({{front: true, shown: shown, title: await page.title()}});"
+        "const t = await __dgFind({url}, {find}); "
+        "if (!t) {{ __dgOut({{found: false}}); return; }} "
+        "__dg.frontId = t.targetId; __dg.front = await attachBrowserTab(t.targetId); "
+        "await __dgSettle(__dg.front, {settle}, {quiet}); "
+        "__dgOut({{found: true, title: await __dg.front.title()}});"
+    ),
+    # 창을 줄인 뒤 확인 위젯이 보이게 스크롤하고(누르지 않는다) 앞쪽 탭의 상태를 잰다
+    "show": (
+        "const info = await __dgShow(__dg.front, {widget}); "
+        "let kids = null; try {{ kids = __dg.front.frames().length - 1; }} catch (e) {{}} "
+        "const now = (await listBrowserTabs()).find((x) => x.targetId === __dg.frontId); "
+        "__dgOut({{active: !!(now && now.active), child_frames: kids, ...info}});"
+    ),
+    "fpoll": (
+        "await sleep({ms}); "
+        "const alive = __dg.front && (await listBrowserTabs()).some("
+        "(x) => x.targetId === __dg.frontId); "
+        "if (!alive) {{ __dgOut({{gone: true}}); return; }} "
+        "__dgOut(await __dgRead(__dg.front, false, 20000, 0));"
     ),
 }
 
@@ -205,6 +276,7 @@ _DEFAULTS = {
     "ms": POLL_MS,
     "bytes": HEAD_BYTES,
     "widget": WIDGET,
+    "find": FIND_MS,
 }
 
 
@@ -401,9 +473,11 @@ class AsideSession:
         self._wait_s = wait_s
         self._clock = clock
         self._window = window
+        self._front = False
+        self.front_info: dict[str, Any] = {}  # 마지막 앞쪽 탭을 잰 값(보여 주기·로그용)
 
     def _open_through_check(self, url: str) -> dict[str, Any]:
-        """탭을 열고, 사람 확인 화면이면 바뀔 때까지 기다린 뒤 읽는다.
+        """탭을 열고, 사람 확인 화면이면 넘어갈 때까지 기다린 뒤 읽는다.
 
         탭이 열리자마자 닫혔으면(주소가 파일 내려받기로 열렸을 때) {"gone": True}를 돌려준다.
         """
@@ -415,40 +489,99 @@ class AsideSession:
             return data
         log.info("사람 확인 화면('%s'): 사용자를 기다립니다", phrase)
         try:
-            self.present_challenge(phrase)
+            front = self.present_challenge(
+                phrase, str(data.get("url") or url), str(data.get("title") or "")
+            )
             deadline = self._clock() + self._wait_s
             while self._clock() < deadline:
-                light = self._repl.call("poll")
+                light = self._repl.call("fpoll" if front else "poll")
+                if front and (light.get("gone") or not self._window_open()):
+                    log.info("사람 확인 창이 닫혀 기다리기를 멈춥니다")
+                    break
                 if is_challenge(_snapshot(light)) is None:
                     log.info("사람 확인 화면이 넘어갔습니다")
-                    self.restore_challenge()
-                    return self._repl.call("read")
-            log.info("%d초 안에 사람 확인 화면이 넘어가지 않았습니다", round(self._wait_s))
+                    if not front:
+                        return self._repl.call("read")
+                    # 통과 쿠키가 프로필에 생겼다. 앞쪽 창이 PDF를 띄우거나 내려받기 전에 곧바로
+                    # 닫고, 이 부품의 탭으로 같은 주소를 다시 열어 판정을 잇는다
+                    self.close_challenge()
+                    return self._repl.call("open", url=url)
+            else:
+                log.info("%d초 안에 사람 확인 화면이 넘어가지 않았습니다", round(self._wait_s))
         finally:
-            # 넘어갔을 때, 시간이 다 됐을 때, 도중에 예외가 났을 때 모두 창을 되돌린다
-            self.restore_challenge()
+            # 넘어갔을 때, 시간이 다 됐을 때, 도중에 예외가 났을 때 모두 띄운 창을 닫는다
+            self.close_challenge()
         return self._repl.call("read")
 
-    def present_challenge(self, phrase: str) -> None:
-        """ChallengePresenter: 확인 화면 탭을 앞으로 가져와 위젯이 보이게 스크롤하고, Aside 창을
-        마우스 옆 작은 창으로 옮겨 맨 앞에 둔 뒤 표준 오류로 알린다(벨 한 번).
+    def present_challenge(self, phrase: str, url: str = "", title: str = "") -> bool:
+        """ChallengePresenter: 사람 확인 화면을 사용자 앞에 내놓고 표준 오류로 알린다(벨 한 번).
 
-        창을 옮기지 못하면(Windows가 아니거나 창을 고르지 못하면) 탭을 앞으로 가져오기만 한다.
-        누르거나 키를 보내지 않는다. 되돌리기는 restore_challenge.
+        Windows에서 Aside 실행 파일을 찾으면 확인 화면 주소(url)를 새 Aside 창(앞쪽 탭)으로 띄우고,
+        새 창에 그 주소의 탭이 하나 생겼고 창 제목이 그 탭 제목과 맞으면 그 창을 마우스 옆 작은
+        창으로 옮긴다. 앞쪽 탭을 찾았으면 True(기다리는 동안 그 탭을 본다).
+        창을 띄우지 못하면 확인 화면 탭의 제목을 넣어 알리기만 한다. 누르거나 키를 보내지 않는다.
+        닫기는 close_challenge.
         """
-        title = ""
-        try:
-            title = str(self._repl.call("front").get("title") or "")
-        except BrowserError as e:
-            log.debug("확인 화면 탭을 앞으로 가져오지 못했습니다: %s", e)
-        moved = self._window is not None and self._window.present(title)
-        notice = NOTICE_POPUP if moved else NOTICE
-        self._notify(notice.format(seconds=round(self._wait_s)))
+        self.front_info = {}
+        front = moved = False
+        win = self._window
+        if win is not None and url and win.executable() is not None:
+            try:
+                self._repl.call("mark")
+                if win.launch(url):
+                    found = self._repl.call("front", url=url)
+                    if found.get("found"):
+                        front = True
+                        title = str(found.get("title") or "") or title
+                        moved = win.claim(title)
+                    else:
+                        log.debug("띄운 창에서 확인 화면 탭을 찾지 못했습니다")
+            except BrowserError as e:
+                log.debug("확인 화면을 새 창으로 띄우지 못했습니다: %s", e)
+                front = False
+        self._front = front
+        title = redact(" ".join(title.split()))[:TITLE_MAX]
+        if moved:
+            notice = NOTICE_POPUP
+        elif title:
+            notice = NOTICE_TAB
+        else:
+            notice = NOTICE
+        self._notify(notice.format(seconds=round(self._wait_s), title=title))
+        if front:
+            self._show_widget()
+        return front
 
-    def restore_challenge(self) -> None:
-        """옮긴 창을 원래 자리·크기·상태로 되돌린다(두 번 불러도 된다)."""
+    def _show_widget(self) -> None:
+        try:
+            info = self._repl.call("show")
+        except BrowserError as e:
+            log.debug("확인 위젯을 보이게 하지 못했습니다: %s", e)
+            return
+        self.front_info = info
+        log.debug(
+            # frames는 문서에 보이는 iframe, child_frames는 닫힌 shadow root 안까지 센 하위 프레임
+            "앞쪽 탭: 보임 %s, 활성 %s, 화면 %s, iframe %s개(하위 프레임 %s개), 위젯 %s %s",
+            info.get("visible"),
+            info.get("active"),
+            info.get("view"),
+            info.get("frames"),
+            info.get("child_frames"),
+            info.get("shown"),
+            info.get("box"),
+        )
+
+    def _window_open(self) -> bool:
+        # 내 것으로 확인한 창이 없으면(옮기지 못함) 탭으로만 본다
+        win = self._window
+        return win is None or win.handle is None or win.is_open()
+
+    def close_challenge(self) -> None:
+        """띄운 창을 닫는다(내 것으로 확인한 창만, 두 번 불러도 된다). 앞쪽 탭은 다음 open·close
+        때 이 repl에서 떼어 낸다."""
+        self._front = False
         if self._window is not None:
-            self._window.restore()
+            self._window.close()
 
     def _close_tab(self) -> None:
         try:

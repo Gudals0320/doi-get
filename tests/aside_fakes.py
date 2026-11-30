@@ -1,4 +1,5 @@
-"""가짜 Aside: AsideSession이 부르는 동작(open, poll, read, head, front, close)에 답한다."""
+"""가짜 Aside: AsideSession이 부르는 동작(open, poll, read, head, mark, front, show, fpoll,
+close)에 답한다."""
 
 import json
 
@@ -40,23 +41,34 @@ def pdf_tab(name):
 class FakeRepl:
     """동작마다 답을 차례로 꺼낸다. 답이 예외면 던진다. 부른 동작을 남긴다."""
 
-    def __init__(self, *, open=(), poll=(), read=(), head=(), title=""):
+    def __init__(
+        self, *, open=(), poll=(), read=(), head=(), front=(), fpoll=(), trail=None, on_front=None
+    ):
         self.queues = {
             "open": list(open),
             "poll": list(poll),
             "read": list(read),
             "head": list(head),
+            "front": list(front),
+            "fpoll": list(fpoll),
         }
         self.calls = []
         self.closed = False
-        self.title = title  # front가 돌려주는 탭 제목
+        self.trail = trail  # 창 층과 함께 쓰는 호출 기록
+        self.on_front = on_front  # front에 답하기 전에 부른다(새 창 제목 바꾸기 등)
 
     def call(self, op, **args):
         self.calls.append((op, args))
+        if self.trail is not None:
+            self.trail.append(op)
         if op == "close":
             return {"closed": True}
-        if op == "front":
-            return {"front": True, "shown": True, "title": self.title}
+        if op == "mark":
+            return {"marked": 3}
+        if op == "show":
+            return {"active": True, "visible": True, "frames": 1, "shown": True}
+        if op == "front" and self.on_front is not None:
+            self.on_front()
         queue = self.queues[op]
         if not queue:
             raise AssertionError(f"각본에 없는 {op}")

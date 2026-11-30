@@ -148,7 +148,7 @@ open_access = true                  # Unpaywall로 공개 버전을 먼저 찾�
 unpaywall_email = "you@example.com" # Unpaywall이 요청마다 받는 연락 이메일. 없으면 오픈 액세스 확인을 건너뛴다
 request_interval = [3, 5]           # 바깥 요청 사이 간격(초, [최소, 최대])
 fallback_browser = "auto"           # 차단 대체 경로의 실제 브라우저: "auto", "aside", "none"
-challenge_popup = true              # 사람 확인 동안 실제 브라우저 창을 마우스 옆 작은 창으로 옮길지
+challenge_popup = true              # 사람 확인 화면을 마우스 옆 새 작은 브라우저 창으로 띄울지
 # download_dir = "~/Papers"         # v1에서 쓴다. 지금은 읽기만 하고 쓰지 않는다
 ```
 
@@ -160,7 +160,7 @@ challenge_popup = true              # 사람 확인 동안 실제 브라우저 �
 | `request_interval` | `[3, 5]` | 숫자 두 개, 0 이상, 최소 ≤ 최대 |
 | `download_dir` | 없음 | 폴더 경로 문자열(`~` 쓸 수 있음). v1용 |
 | `fallback_browser` | `"auto"` | `"auto"`(`aside` 명령이 있으면 쓴다), `"aside"`(없으면 경고하고 없이 간다), `"none"`(쓰지 않는다) |
-| `challenge_popup` | `true` | `true` 또는 `false`. 사람 확인 동안 Aside 창을 마우스 옆 작은 창으로 옮겨 맨 앞에 두고, 끝나면 원래 자리·크기로 되돌린다(Windows에서만) |
+| `challenge_popup` | `true` | `true` 또는 `false`. 사람 확인 화면을 마우스 옆 새 작은 Aside 창으로 띄워 맨 앞에 두고, 끝나면 그 창만 닫는다(Windows에서만). 사용자의 Aside 창은 옮기지 않는다 |
 
 ## 환경변수
 
@@ -201,7 +201,10 @@ challenge_popup = true              # 사람 확인 동안 실제 브라우저 �
 Elsevier, IEEE, Wiley, ACS, Taylor & Francis는 자동화 브라우저(Playwright가 띄우는 창 없는 Chromium)를 막는다. Aside가 깔려 있어 `aside` 명령이 PATH에 있으면, doi-get은 이 출판사들을 처음부터 Aside(사용자가 평소 쓰는 브라우저)로 연다. 다른 출판사도 창 없는 브라우저가 막히면 Aside로 한 번 더 연다. Aside는 선택 기능이고 `fallback_browser = "none"`으로 끈다.
 
 - doi-get은 Aside에 탭을 열어 읽고 닫는다. 다른 탭·기록·쿠키는 건드리지 않는다. 연 출판사의 쿠키는 그 브라우저에 남는다.
-- 사람 확인 화면(Cloudflare "Verify you are human" 같은 체크박스)이 뜨면 doi-get은 그 탭을 앞으로 가져와 확인 칸이 보이게 스크롤하고, Windows에서는 Aside 창을 마우스 옆 작은 창(약 720×460)으로 옮겨 맨 앞에 띄운 뒤 표준 오류에 "마우스 옆에 뜬 창에서 사람 확인을 눌러 주세요(100초 기다립니다)."를 터미널 벨과 함께 낸다. 확인이 넘어가거나 시간이 다 되거나 도중에 멈추면 창을 원래 자리·크기·상태로 되돌린다. 창을 옮기지 못하면(다른 OS, Aside 창이 여럿이라 고르지 못함, `challenge_popup = false`) 탭만 앞으로 가져오고 "Aside 창에서 사람 확인을 눌러 주세요(…)"로 알린다. **확인은 사용자가 직접 누른다.** doi-get은 누르거나 풀지 않는다. 넘어가면 판정을 마저 하고, 시간 안에 넘어가지 않으면 `BLOCKED`로 끝난다.
+- doi-get이 읽는 탭은 Aside 창의 뒤쪽 탭이라 브라우저가 그리지 않고, 사람 확인 위젯도 뜨지 않는다. 그래서 사람 확인 화면(Cloudflare "Verify you are human", ScienceDirect "Are you a robot?" 같은 화면)이 뜨면 doi-get은 Windows에서 그 확인 화면 주소를 **새 Aside 창**(Aside 실행 파일에 `--new-window`)으로 띄우고, 그 창을 마우스 옆 작은 창(약 720×460)으로 맨 앞에 둔 뒤 표준 오류에 "마우스 옆에 뜬 작은 Aside 창에서 사람 확인을 눌러 주세요(100초 기다립니다)."를 터미널 벨과 함께 낸다. 확인 칸이 보이게 스크롤만 한다.
+- 확인이 넘어가면 그 창을 곧바로 닫고, doi-get의 탭으로 같은 주소를 다시 열어 판정을 마저 한다(통과 쿠키는 브라우저 프로필에 남는다). 시간이 다 되거나, 사용자가 그 창을 닫거나, 도중에 멈추면(Ctrl+C 포함) 그 창을 닫고 `BLOCKED`로 끝난다. doi-get은 자기가 띄운 그 창만 닫고(창 닫기 메시지), 사용자의 다른 Aside 창·탭은 옮기거나 닫지 않는다. 띄운 뒤 새 창이 정확히 하나 생기고 그 창의 탭이 띄운 주소일 때만 자기 창으로 본다.
+- 새 창을 띄우지 못하면(다른 OS, Aside 창을 찾지 못함, `challenge_popup = false`) 창을 띄우거나 옮기지 않고 "Aside에서 '<탭 제목>' 탭을 열어 사람 확인을 눌러 주세요(…)"로 알린다. 그 탭을 눌러 앞으로 가져오면 확인 칸이 그려진다.
+- **확인은 사용자가 직접 누른다.** doi-get은 누르거나 풀지 않고, 페이지나 브라우저에 클릭·키 입력을 보내지 않는다.
 - 확인 화면은 한 번 넘으면 한동안 다시 뜨지 않는 경우가 많다(Cloudflare 쿠키). 스스로 넘어가는 확인 화면도 있다.
 - Aside가 없거나 꺼져 있고 출판사가 막으면 `BLOCKED`와 함께 직접 열 학외접속 주소(`manual_url`)를 알린다. 그 주소를 자기 브라우저에서 열면 OpenAthens의 "Choose how to sign in" 화면이 나오고, 소속 도서관(백남학술정보관 또는 ERICA학술정보관)으로 로그인하면 논문 페이지로 간다.
 

@@ -29,10 +29,10 @@ def test_code_is_one_line():
 
 def test_no_clicking_code():
     # 사람 확인을 코드로 누르지 않는다
-    all_code = INIT_CODE + "".join(op_code(op) for op in aside._OPS if op != "open")
+    all_code = INIT_CODE + "".join(op_code(op, url="https://a/") for op in aside._OPS)
     for word in ("click", "mouse", "keyboard", "tap(", "check("):
         assert word not in all_code
-    assert "bringToFront" in op_code("front")
+    assert "bringToFront" not in all_code
 
 
 # --- aside repl 줄 읽기 ---
@@ -154,7 +154,7 @@ def test_challenge_presented_once():
     snap = session(repl, notes, wait_s=6).open("https://a.example/x")
     assert is_challenge(snap)
     assert len(notes) == 1 and notes[0].endswith("\a")
-    assert repl.ops().count("front") == 1
+    assert "front" not in repl.ops()  # 창 없이(window=None) 쓰면 새 창을 띄우지 않는다
     assert repl.ops()[-2:] == ["read", "close"]
 
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from . import publishers
 from .auth.credentials import Credentials, find_credentials
@@ -228,8 +228,17 @@ def _blocked(phrase: str | None, page: PageSnapshot) -> Access:
     return Access(
         Code.BLOCKED,
         f"봇 차단·캡차 화면('{phrase}')이 나와 멈췄습니다. 우회하지 않습니다",
-        url=redact_url(page.url),
+        url=_bare(page.url),
     )
+
+
+def _bare(url: str) -> str:
+    """차단·확인 화면 주소에서 쿼리(일회용 토큰, 원래 주소 같은 긴 값)와 조각을 뗀다."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return redact_url(url)
+    return redact(urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")))
 
 
 def _not_subscribed(phrase: str | None, where: str) -> Access:
