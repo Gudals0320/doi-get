@@ -35,6 +35,14 @@ class BrowserError(Exception):
     """주소를 열지 못했을 때(시간 초과, 연결 오류). 흐름에서 ERROR가 된다."""
 
 
+class BrowserUnavailable(BrowserError):
+    """브라우저를 띄우지 못했을 때(아무 주소도 열기 전). 실제 브라우저면 없는 것처럼 다룬다."""
+
+
+# PdfProbe.content_type: 탭이 파일 내려받기로 바뀌어 닫혀 내용을 볼 수 없었을 때
+DOWNLOAD = "download"
+
+
 @dataclass(frozen=True)
 class PageSnapshot:
     """주소 하나를 연 결과."""
@@ -55,6 +63,8 @@ class PdfProbe:
     status: int | None = None
     content_type: str | None = None
     head: bytes = field(default=b"", repr=False)
+    # 내용 앞부분을 읽었는지. 실제 브라우저가 PDF 문서로 띄웠지만 앞부분을 못 받았으면 False
+    head_read: bool = True
 
 
 class Browser(Protocol):
@@ -63,6 +73,15 @@ class Browser(Protocol):
     def open(self, url: str) -> PageSnapshot: ...
 
     def probe_pdf(self, url: str) -> PdfProbe: ...
+
+
+class ChallengePresenter(Protocol):
+    """Browser 구현이 선택으로 갖는 고리: 사람 확인 화면을 사용자 앞에 내놓는다.
+
+    확인 화면을 알아본 순간 한 번 불린다. 화면을 앞으로 가져오고 알릴 뿐 누르거나 풀지 않는다.
+    """
+
+    def present_challenge(self, phrase: str) -> None: ...
 
 
 class BrowserFactory(Protocol):

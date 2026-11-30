@@ -157,7 +157,12 @@ def test_blocked_text(use, capsys):
     use(FakeSession(page("sciencedirect_blocked")))
     code, out, _ = run([CELL], capsys)
     assert code == 1 and out.startswith("[BLOCKED]")
-    assert "잠시 뒤 다시 시도하세요" in out
+    # 실제 브라우저가 없으면 직접 열 학외접속 주소를 안내한다
+    assert (
+        "직접 열 주소: https://go.openathens.net/redirector/hanyang.ac.kr?url=https%3A%2F%2F"
+        "www.sciencedirect.com%2Fscience%2Farticle%2Fpii%2FS0092867418301545"
+    ) in out
+    assert "OpenAthens 화면에서 도서관 계정으로 로그인" in out
 
 
 def test_elsevier_address_rewritten(use, capsys):

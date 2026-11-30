@@ -58,6 +58,7 @@ def test_json_shape():
         "doi",
         "campus",
         "pdf_url",
+        "manual_url",
         "publisher",
         "journal",
         "title",

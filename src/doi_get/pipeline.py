@@ -37,6 +37,7 @@ class Access:
     reason: str | None = None
     url: str | None = None  # 연 주소
     pdf_url: str | None = None  # OK일 때 PDF 주소(없으면 url을 쓴다)
+    manual_url: str | None = None  # BLOCKED일 때 사용자가 브라우저로 직접 열 학외접속 주소
 
 
 class StageVerdict(Exception):
@@ -137,7 +138,7 @@ def run(doi: str, stages: Stages, *, config: Config, campus: str = "auto") -> Re
                 continue  # 이때만 다음 캠퍼스로 넘어간다
             if out.code is Code.OK:
                 return finish(Code.OK, out.reason, campus=name, pdf_url=out.pdf_url or out.url)
-            return finish(out.code, out.reason)
+            return finish(out.code, out.reason, manual_url=out.manual_url)
 
         return finish(
             Code.NOT_SUBSCRIBED,

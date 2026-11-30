@@ -45,6 +45,7 @@ class Result:
     doi: str
     campus: str | None = None  # 통한 캠퍼스(OK일 때)
     pdf_url: str | None = None
+    manual_url: str | None = None  # BLOCKED일 때 브라우저로 직접 열 학외접속 주소
     publisher: str | None = None
     journal: str | None = None
     title: str | None = None
@@ -68,6 +69,7 @@ def to_dict(result: Result) -> dict[str, Any]:
         "doi": result.doi,
         "campus": result.campus,
         "pdf_url": result.pdf_url,
+        "manual_url": result.manual_url,
         "publisher": result.publisher,
         "journal": result.journal,
         "title": result.title,
@@ -124,6 +126,8 @@ def render_text(
         lines.append(f"저널: {result.journal or '알 수 없음'}")
     if result.pdf_url:
         lines.append(f"PDF: {result.pdf_url}")
+    if result.manual_url:
+        lines.append(f"직접 열 주소: {result.manual_url}")
     if code is Code.NOT_SUBSCRIBED and reason:
         lines.append(f"이유: {reason}")
 
@@ -141,7 +145,13 @@ def render_text(
     if code is Code.AUTH_FAILED:
         lines.append("자격증명을 다시 넣으려면 'doi-get vault set'을 실행하세요.")
     elif code is Code.BLOCKED:
-        lines.append("잠시 뒤 다시 시도하세요. 되풀이되면 브라우저에서 직접 받으세요.")
+        if result.manual_url:
+            lines.append(
+                "위 주소를 브라우저에서 열고 OpenAthens 화면에서 도서관 계정으로 로그인하면 "
+                "논문 페이지로 갑니다. 사람 확인은 직접 누르세요."
+            )
+        else:
+            lines.append("잠시 뒤 다시 시도하세요. 되풀이되면 브라우저에서 직접 받으세요.")
     elif code is Code.NOT_FOUND:
         lines.append("DOI가 맞는지 확인하세요. 지원하지 않는 출판사일 수도 있습니다.")
     elif code is Code.ERROR and not verbose:

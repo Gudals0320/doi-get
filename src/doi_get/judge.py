@@ -11,7 +11,7 @@ from enum import StrEnum
 
 from .fetch.browser import PageSnapshot, PdfProbe
 from .institution import Pages
-from .publishers import Phrases
+from .publishers import Phrases, challenge_phrases
 
 PDF_TYPE = "application/pdf"
 PDF_MAGIC = b"%PDF"
@@ -66,7 +66,7 @@ def classify(
     url = page.url.lower()
 
     for ph in phrases:
-        if hit := _find(hay, ph.blocked):
+        if hit := _find(hay, ph.challenge) or _find(hay, ph.blocked):
             return Seen(Screen.BLOCKED, hit)
         if hit := next((u for u in ph.blocked_urls if u.lower() in url), None):
             return Seen(Screen.BLOCKED, hit)
@@ -80,6 +80,11 @@ def classify(
         if hit := _find(hay, ph.not_subscribed):
             return Seen(Screen.NOT_SUBSCRIBED, hit)
     return Seen(Screen.OTHER)
+
+
+def is_challenge(page: PageSnapshot) -> str | None:
+    """사람이 누르면 넘어가는 확인 화면이면 맞은 문구, 아니면 None."""
+    return _find(_norm(f"{page.title}\n{page.text}"), challenge_phrases())
 
 
 def probe_as_page(probe: PdfProbe) -> PageSnapshot:

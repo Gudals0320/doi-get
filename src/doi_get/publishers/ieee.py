@@ -41,6 +41,7 @@ PUBLISHER = Publisher(
     hosts=("ieeexplore.ieee.org",),
     article_url=article_url,
     pdf_url=pdf_url,
+    blocks_automation=True,
     phrases=Phrases(
         blocked=(
             "unusual traffic detected",
