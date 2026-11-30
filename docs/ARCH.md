@@ -82,14 +82,15 @@ src/doi_get/
   fetch/
     http.py         요청 간격을 지키는 HTTP 부품(`HttpClient`, `make_client`)
     browser.py      출판사 구간을 여는 Playwright 부품(`PlaywrightBrowser`). 캠퍼스마다 새 컨텍스트, 페이지 스냅샷, PDF는 앞부분만 보고 버린다. 브라우저가 없으면 설치 명령을 안내한다. 사람 확인을 사용자 앞에 내놓는 고리(`ChallengePresenter.present_challenge`)는 구현이 선택으로 갖는다
-    aside.py        실제 브라우저(Aside) 부품(`AsideBrowser`). 캠퍼스마다 `aside repl`을 대화형으로 띄워 주소마다 탭을 열고 닫는다. 사람 확인 화면이면 탭을 앞으로 가져오고 알린 뒤 넘어갈 때까지 기다린다(누르지 않는다)
+    aside.py        실제 브라우저(Aside) 부품(`AsideBrowser`). 캠퍼스마다 `aside repl`을 대화형으로 띄워 주소마다 탭을 열고 닫는다. 사람 확인 화면이면 탭을 앞으로 가져오고 창을 마우스 옆 작은 창으로 옮긴 뒤 알리고, 넘어갈 때까지 기다렸다가 창을 되돌린다(누르지 않는다)
+    window.py       사람 확인 동안 실제 브라우저 창을 마우스 옆 작은 창으로 맨 앞에 띄우고 되돌린다(`ChallengeWindow`). Windows에서만 동작하고 `_win32.py`가 user32를 감싼다
     real.py         실제 브라우저 고르기(`fallback_browser` 값 → 부품). 다른 실제 브라우저는 이 표에 한 줄 더한다
     ratelimit.py    요청 간격
   locate.py         citation_pdf_url 태그 읽기, 없으면 publishers로 넘긴다
   judge.py          받은 내용으로 분류: PDF인지(`is_pdf`), 아니면 차단·OpenAthens 404·로그인 화면·구독 권유(`classify`)
   publishers/       출판사마다 파일 하나에 `PUBLISHER = Publisher(...)`: 호스트, 논문 주소 바꾸기, PDF 주소 규칙(`citation_pdf_url` 고치기 포함), 판정 문구, 자동화 브라우저를 막는지. 사람 확인 문구는 `COMMON.challenge`에 모은다. 파일을 더하면 저절로 등록된다
   verdict.py        판정 코드 일곱 가지, 결과 자료형, 사람용·JSON 출력
-  redact.py         로그·출력 마스킹
+  redact.py         로그·출력 마스킹. 결과의 PDF 주소는 열 수 있게 서명 값을 남기고(`public_url`) 로그에서는 가린다(`redact_url`)
 tests/
   fixtures/         저장해 둔 예시 응답(crossref, unpaywall, library, pages)
   browser_fakes.py, aside_fakes.py, library_fakes.py   가짜 브라우저·가짜 Aside·가짜 도서관 서버
