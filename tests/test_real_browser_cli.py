@@ -114,8 +114,11 @@ def test_blocking_publisher_opens_real_browser_first(use, net, capsys):
     assert data_["pdf_url"] == f"{SD_ARTICLE}/pdfft?md5=EXAMPLEMD5&pid=1-s2.0-EXAMPLE-main.pdf"
     assert data_["manual_url"] is None
     assert browser.used == []  # 막힐 줄 아는 창 없는 브라우저는 열지 않는다
-    # 세션 시작 주소 → 논문(같은 출판사라 redirector를 따로 열지 않는다) → PDF 탭 → 앞부분
-    assert repl.ops() == ["open", "close", "open", "head", "close"]
+    # 세션 시작 주소 → 논문(같은 출판사라 redirector를 따로 열지 않는다) → PDF 탭 → 그 탭 안에서
+    # 전체를 한 번 받아(grab) 조각으로 넘겨받는다
+    assert repl.ops() == ["open", "close", "open", "grab", "chunk", "close"]
+    saved = Path(data_["file"])
+    assert saved.read_bytes() == head["head"].encode("latin-1")
     assert repl.calls[0][1]["url"].startswith("https://login.openathens.net/account/sso")
     assert repl.calls[2][1]["url"].startswith(f"{SD_ARTICLE}/pdfft?md5=EXAMPLEMD5")
     assert repl.closed

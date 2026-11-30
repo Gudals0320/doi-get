@@ -51,7 +51,7 @@ def test_exit_zero_on_ok(capsys, monkeypatch):
         "build_stages",
         lambda cfg: Stages(resolve=lambda d: Paper(doi=d), open_access=lambda p: "https://oa"),
     )
-    code, out, _ = run(["10.1/x", "--json"], capsys)
+    code, out, _ = run(["10.1/x", "--json", "--no-save"], capsys)
     assert code == 0 and json.loads(out)["code"] == "OPEN_ACCESS"
 
 
@@ -61,7 +61,7 @@ def test_campus_passed(capsys, monkeypatch):
 
     calls = []
 
-    def access(paper, campus):
+    def access(paper, campus, **kw):
         calls.append(campus)
         return Access(Code.NOT_SUBSCRIBED)
 

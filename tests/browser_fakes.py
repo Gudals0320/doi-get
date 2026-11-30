@@ -1,8 +1,10 @@
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from doi_get.fetch.browser import PageSnapshot, PdfProbe
+from doi_get.judge import is_pdf
 
 PAGES = Path(__file__).parent / "fixtures" / "pages"
 
@@ -57,10 +59,14 @@ class FakeSession:
             return self._take(self.article)
         raise AssertionError(f"모르는 주소: {url}")
 
-    def probe_pdf(self, url):
+    def probe_pdf(self, url, *, keep=False):
         self.probed.append(url)
+        self.kept = keep
         if self.pdf is None:
             raise AssertionError("각본에 없는 PDF 확인")
+        if keep and is_pdf(self.pdf) and self.pdf.body is None:
+            # 예시 응답은 앞부분뿐이다: 그것을 PDF 전체로 친다(몇 바이트짜리 가짜 PDF)
+            return replace(self.pdf, body=self.pdf.head)
         return self.pdf
 
 

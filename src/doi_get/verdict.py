@@ -45,6 +45,7 @@ class Result:
     doi: str
     campus: str | None = None  # 통한 캠퍼스(OK일 때)
     pdf_url: str | None = None
+    file: str | None = None  # 저장한 PDF 파일 경로
     manual_url: str | None = None  # BLOCKED일 때 브라우저로 직접 열 학외접속 주소
     publisher: str | None = None
     journal: str | None = None
@@ -52,15 +53,21 @@ class Result:
     reason: str | None = None
     attempts: tuple[Attempt, ...] = ()
     alternatives: tuple[str, ...] = ()
+    save_error: str | None = None  # 판정은 OK·OPEN_ACCESS인데 저장하지 못한 까닭(reason에도 싣는다)
 
     @property
     def ok(self) -> bool:
         return self.code in SUCCESS_CODES
 
 
+EXIT_SAVE_FAILED = 3
+
+
 def exit_code(result: Result) -> int:
-    """OK·OPEN_ACCESS는 0, 그 밖은 1."""
-    return 0 if result.ok else 1
+    """OK·OPEN_ACCESS는 0(저장만 실패했으면 3), 그 밖은 1."""
+    if not result.ok:
+        return 1
+    return EXIT_SAVE_FAILED if result.save_error else 0
 
 
 def to_dict(result: Result) -> dict[str, Any]:
@@ -69,6 +76,7 @@ def to_dict(result: Result) -> dict[str, Any]:
         "doi": result.doi,
         "campus": result.campus,
         "pdf_url": result.pdf_url,
+        "file": result.file,
         "manual_url": result.manual_url,
         "publisher": result.publisher,
         "journal": result.journal,
@@ -126,6 +134,10 @@ def render_text(
         lines.append(f"저널: {result.journal or '알 수 없음'}")
     if result.pdf_url:
         lines.append(f"PDF: {result.pdf_url}")
+    if result.file:
+        lines.append(f"저장: {result.file}")
+    if result.save_error:
+        lines.append(f"저장하지 못했습니다: {result.save_error}")
     if result.manual_url:
         lines.append(f"직접 열 주소: {result.manual_url}")
     if code is Code.NOT_SUBSCRIBED and reason:

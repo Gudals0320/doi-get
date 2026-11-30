@@ -27,6 +27,7 @@ PASSWORD = "pw-secret-123"
 NATURE = "10.1038/nature14539"  # Nature: 서울·ERICA 모두 끝까지 되는 출판사
 NATURE_PDF = "https://www.nature.com/articles/nature14539.pdf"
 OA_PDF = "https://example.org/articles/oa-best.pdf"  # unpaywall/oa_best_pdf.json의 공개 PDF
+FAKE_PDF = b"%PDF-1.4\n% fake\n"  # 공개 PDF로 주는 몇 바이트짜리 가짜
 
 LOGIN = "/pyxis-api/api/login"
 VALIDATE = "/pyxis-api/api/validate"
@@ -52,6 +53,10 @@ class Net:
         host, path = request.url.host, request.url.path
         if host == "api.crossref.org" and path == f"/works/{NATURE}":
             return httpx.Response(200, json=_json("crossref/nature14539.json"))
+        if str(request.url) == OA_PDF:
+            return httpx.Response(
+                200, content=FAKE_PDF, headers={"content-type": "application/pdf"}
+            )
         if host == "api.unpaywall.org":
             if self.unpaywall is None:
                 return httpx.Response(404, json=_json("unpaywall/not_found.json"))
@@ -146,6 +151,7 @@ def test_criterion_1_seoul_subscribed_is_ok_seoul(use, net, capsys):
     assert code == 0
     assert data["code"] == "OK" and data["campus"] == "seoul"
     assert data["pdf_url"] == NATURE_PDF
+    assert Path(data["file"]).read_bytes().startswith(b"%PDF")  # 가짜 다운로드 폴더에 저장
     assert [(a["campus"], a["code"]) for a in data["attempts"]] == [("seoul", "OK")]
     assert len(browser.used) == 1  # ERICA는 시도하지 않는다
     assert net.library_paths() == [VALIDATE, OA_AUTH_SEOUL]  # 저장한 세션을 쓰고 로그인하지 않는다
@@ -219,6 +225,7 @@ def test_criterion_4_open_access_is_open_access(use, net, capsys):
     assert code == 0
     assert data["code"] == "OPEN_ACCESS" and data["pdf_url"] == OA_PDF
     assert data["campus"] is None and data["attempts"] == []
+    assert Path(data["file"]).read_bytes() == FAKE_PDF
     assert browser.used == [] and net.library_paths() == []
     assert "me@example.org" not in err  # 이메일은 로그에 남기지 않는다
 

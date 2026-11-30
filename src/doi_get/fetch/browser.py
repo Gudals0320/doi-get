@@ -1,6 +1,7 @@
 """출판사 구간을 여는 브라우저 부품(Playwright).
 
-주소를 열어 페이지 스냅샷을, PDF 주소를 열어 앞부분 확인 결과를 돌려준다. PDF는 저장하지 않는다.
+주소를 열어 페이지 스냅샷을, PDF 주소를 열어 앞부분 확인 결과를 돌려준다. keep이면 같은 응답의
+PDF 전체를 함께 돌려준다(저장은 save.py가 한다).
 캠퍼스마다 session()으로 새 브라우저 컨텍스트를 연다(쿠키가 섞이지 않게).
 """
 
@@ -28,6 +29,8 @@ NAV_TIMEOUT_MS = 30_000  # 주소 하나를 여는 시간 제한
 SETTLE_S = 25.0  # 자동 제출 폼·자바스크립트 리디렉션이 끝나기를 기다리는 최대 시간
 QUIET_MS = 1_500  # 주소가 이만큼 그대로면 끝난 것으로 본다
 HEAD_BYTES = 64 * 1024  # PDF 확인에 남기는 앞부분(아니면 거절 화면 문구를 본다)
+PDF_TIMEOUT_MS = 180_000  # PDF 응답 하나를 다 받는 시간 제한
+MAX_PDF_BYTES = 200 * 1024 * 1024  # 받아 두는 PDF 크기 상한
 TEXT_LIMIT = 200_000  # 스냅샷에 남기는 보이는 글 길이
 
 
@@ -65,6 +68,9 @@ class PdfProbe:
     head: bytes = field(default=b"", repr=False)
     # 내용 앞부분을 읽었는지. 실제 브라우저가 PDF 문서로 띄웠지만 앞부분을 못 받았으면 False
     head_read: bool = True
+    # keep으로 불렀고 PDF였을 때 내용 전체. 못 받았으면 None이고 까닭은 body_error
+    body: bytes | None = field(default=None, repr=False)
+    body_error: str | None = None
 
 
 class Browser(Protocol):
@@ -72,7 +78,13 @@ class Browser(Protocol):
 
     def open(self, url: str) -> PageSnapshot: ...
 
-    def probe_pdf(self, url: str) -> PdfProbe: ...
+    def probe_pdf(self, url: str, *, keep: bool = False) -> PdfProbe:
+        """PDF 주소를 연다. keep이면 PDF일 때 같은 응답의 전체를 body에 담는다."""
+        ...
+
+
+def too_big(size: int) -> str:
+    return f"PDF가 상한({MAX_PDF_BYTES // (1024 * 1024)}MB)보다 큽니다({size}바이트)"
 
 
 class ChallengePresenter(Protocol):
@@ -230,8 +242,12 @@ class _PlaywrightSession:
         )
         return snap
 
-    def probe_pdf(self, url: str) -> PdfProbe:
-        """PDF 주소를 문서로 연다. 문서 응답은 가로채 앞부분만 보고 버린다."""
+    def probe_pdf(self, url: str, *, keep: bool = False) -> PdfProbe:
+        """PDF 주소를 문서로 연다. 문서 응답은 가로채 앞부분만 보고 버린다.
+
+        가로챈 요청 하나(컨텍스트의 쿠키로 나간다)가 내용 전체를 받으므로 keep이면 그것을 그대로
+        남긴다. 판정과 저장에 같은 응답을 쓴다.
+        """
         page = self._page
         found: dict[str, Any] = {}
         error = self._error
@@ -242,7 +258,7 @@ class _PlaywrightSession:
                 route.continue_()
                 return
             try:
-                resp = route.fetch()
+                resp = route.fetch(timeout=PDF_TIMEOUT_MS)
             except error:
                 route.abort()
                 return
@@ -250,6 +266,11 @@ class _PlaywrightSession:
             body = resp.body()
             if (ctype or "").lower().startswith("application/pdf") or body[:5] == b"%PDF-":
                 found.update(url=resp.url, status=resp.status, ctype=ctype, head=body[:HEAD_BYTES])
+                if keep:
+                    if len(body) > MAX_PDF_BYTES:
+                        found["body_error"] = too_big(len(body))
+                    else:
+                        found["body"] = body
                 # 내려받기로 넘어가지 않게 빈 화면으로 바꾼다
                 route.fulfill(status=200, content_type="text/html", body="<html></html>")
             else:
@@ -279,6 +300,8 @@ class _PlaywrightSession:
                     status=found["status"],
                     content_type=found["ctype"],
                     head=found["head"],
+                    body=found.get("body"),
+                    body_error=found.get("body_error"),
                 )
             else:
                 try:
@@ -292,10 +315,11 @@ class _PlaywrightSession:
                     head=html.encode("utf-8")[:HEAD_BYTES],
                 )
         log.debug(
-            "PDF 확인 끝 %s (HTTP %s, %s, 머리 %r)",
+            "PDF 확인 끝 %s (HTTP %s, %s, 머리 %r%s)",
             redact_url(probe.url),
             probe.status,
             probe.content_type,
             probe.head[:5],
+            f", 전체 {len(probe.body)}바이트" if probe.body is not None else "",
         )
         return probe

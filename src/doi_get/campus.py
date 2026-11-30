@@ -69,7 +69,7 @@ class CampusAccess:
         self._credentials = credentials
         self._institution = institution
 
-    def __call__(self, paper: Paper, campus: str) -> Access:
+    def __call__(self, paper: Paper, campus: str, *, keep_pdf: bool = False) -> Access:
         inst = self._institution(campus)
         if not paper.url:
             return Access(
@@ -85,7 +85,7 @@ class CampusAccess:
             if real is not None and pub is not None and pub.blocks_automation:
                 log.info("%s는 자동화 브라우저를 막아 처음부터 실제 브라우저로 엽니다", pub.name)
                 try:
-                    out = self._attempt(real, inst, library, token, target, real=True)
+                    out = self._attempt(real, inst, library, token, target, keep_pdf, real=True)
                 except BrowserUnavailable as e:
                     # 실제 브라우저가 뜨지 않았다: 없는 것처럼 창 없는 브라우저로 간다
                     log.warning("실제 브라우저를 띄우지 못해 창 없는 브라우저로 엽니다: %s", e)
@@ -96,11 +96,11 @@ class CampusAccess:
                         Code.ERROR, f"실제 브라우저에서 오류가 났습니다: {redact(str(e))}"
                     )
             if out is None:
-                out = self._attempt(self._browser, inst, library, token, target)
+                out = self._attempt(self._browser, inst, library, token, target, keep_pdf)
                 if out.code is Code.BLOCKED and real is not None:
                     log.info("창 없는 브라우저가 막혀 실제 브라우저로 한 번 더 엽니다")
                     try:
-                        out = self._attempt(real, inst, library, token, target, real=True)
+                        out = self._attempt(real, inst, library, token, target, keep_pdf, real=True)
                     except BrowserError as e:
                         log.warning("실제 브라우저를 쓰지 못했습니다: %s", e)
                         out = replace(
@@ -122,6 +122,7 @@ class CampusAccess:
         library: LibraryClient,
         token: str,
         target: str,
+        keep_pdf: bool = False,
         *,
         real: bool = False,
     ) -> Access:
@@ -129,7 +130,7 @@ class CampusAccess:
         with factory.session() as browser:
             for round_ in (1, 2):
                 try:
-                    out = self._once(browser, inst, library, token, target)
+                    out = self._once(browser, inst, library, token, target, keep_pdf)
                 except _Retry as e:
                     if round_ == 2:
                         return Access(
@@ -152,6 +153,7 @@ class CampusAccess:
         library: LibraryClient,
         token: str,
         target: str,
+        keep_pdf: bool = False,
     ) -> Access:
         # 세션 시작 주소를 연다. 끝 화면이 OpenAthens 404여도 세션은 생긴 것이라 무시한다
         start = browser.open(session_initiator_url(library, token, target))
@@ -185,9 +187,18 @@ class CampusAccess:
                 return _not_subscribed(seen.phrase, where)
             return Access(Code.NOT_FOUND, "논문 페이지에서 PDF 주소를 찾지 못했습니다", url=where)
 
-        probe = browser.probe_pdf(pdf)
+        # 저장할 때는 판정에 쓰는 같은 요청으로 PDF 전체를 받는다(출판사에 두 번 묻지 않는다)
+        probe = browser.probe_pdf(pdf, keep=True) if keep_pdf else browser.probe_pdf(pdf)
         if is_pdf(probe):
-            return Access(Code.OK, url=where, pdf_url=public_url(pdf))
+            if not keep_pdf:
+                return Access(Code.OK, url=where, pdf_url=public_url(pdf))
+            return Access(
+                Code.OK,
+                url=where,
+                pdf_url=public_url(pdf),
+                pdf=probe.body,
+                pdf_error=None if probe.body is not None else probe.body_error,
+            )
         if not probe.head_read:
             # 내용 앞부분을 못 받았다: %PDF를 확인하지 못했으니 OK로 치지 않는다
             if probe.content_type == DOWNLOAD:

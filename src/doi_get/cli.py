@@ -32,15 +32,17 @@ from .fetch.http import make_client
 from .fetch.ratelimit import RateLimiter
 from .fetch.real import pick as pick_real_browser
 from .institution import InstitutionError, load_institution
-from .openaccess import UnpaywallFinder
+from .openaccess import OpenPdfDownloader, UnpaywallFinder
 from .pipeline import Stages, StageVerdict, run
 from .redact import RedactFilter, redact
 from .resolve import CrossrefResolver
+from .save import PdfSaver
 from .verdict import Code, Result, exit_code, render_text, to_json
 
 USAGE_ERROR = 2
 
-USAGE = """doi-get <DOI|doi.org URL> [--campus seoul|erica|auto] [--json] [--verbose]
+USAGE = """doi-get <DOI|doi.org URL> [-o 경로] [--no-save] [--campus seoul|erica|auto] [--json]
+               [--verbose]
        doi-get login --check
        doi-get vault set|clear"""
 
@@ -48,7 +50,11 @@ EPILOG = """다른 명령:
   doi-get login --check     자격증명·세션 상태 확인
   doi-get vault set|clear   자격증명 저장/삭제
 
-종료 코드: 0 OK·OPEN_ACCESS, 1 그 밖의 판정, 2 잘못된 사용법"""
+저장 자리: -o > 설정 download_dir > OS의 다운로드 폴더. 이름은 논문 제목(없으면 DOI)이고,
+같은 이름이 있으면 번호를 붙인다. 이미 있는 파일은 덮어쓰지 않는다.
+
+종료 코드: 0 OK·OPEN_ACCESS, 1 그 밖의 판정, 2 잘못된 사용법,
+          3 OK·OPEN_ACCESS지만 PDF를 저장하지 못함"""
 
 
 class _Formatter(argparse.RawDescriptionHelpFormatter):
@@ -76,6 +82,13 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=EPILOG,
     )
     p.add_argument("doi", metavar="DOI", help="DOI 또는 doi.org 주소")
+    p.add_argument(
+        "-o",
+        "--output",
+        metavar="경로",
+        help="저장할 폴더 또는 파일 이름(있는 폴더이거나 끝이 / \\ 이면 그 안에 자동 이름)",
+    )
+    p.add_argument("--no-save", action="store_true", help="PDF를 저장하지 않고 판정만 한다")
     p.add_argument(
         "--campus",
         choices=("auto", *CAMPUSES),
@@ -130,6 +143,7 @@ def build_stages(
         resolve=CrossrefResolver(client),
         open_access=UnpaywallFinder(client, config.unpaywall_email),
         access=access,
+        download=OpenPdfDownloader(client),
     )
 
 
@@ -239,7 +253,8 @@ def _cmd_fetch(argv: Sequence[str]) -> int:
     except ConfigError as e:
         result = Result(code=Code.ERROR, doi=ns.doi.strip(), reason=f"설정 파일 오류: {e}")
     else:
-        result = run(ns.doi, build_stages(config), config=config, campus=ns.campus)
+        saver = None if ns.no_save else PdfSaver(ns.output, config.download_dir)
+        result = run(ns.doi, build_stages(config), config=config, campus=ns.campus, saver=saver)
 
     if ns.json:
         _utf8_stdout()

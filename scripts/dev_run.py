@@ -54,8 +54,8 @@ def _patch(session, name, redact, redact_url, json) -> None:  # type: ignore[no-
         base.with_suffix(".html").write_text(redact(snap.html), "utf-8")
         return snap
 
-    def probe(self, url):  # type: ignore[no-untyped-def]
-        res = real_probe(self, url)
+    def probe(self, url, **kw):  # type: ignore[no-untyped-def]
+        res = real_probe(self, url, **kw)
         meta = {
             "url": redact_url(res.url),
             "status": res.status,
