@@ -17,5 +17,11 @@
 | `ieee_blocked` | 실제 응답(headless Chromium이 세션 시작 뒤 닿은 wayf.jsp, HTTP 418 "Unusual Traffic Detected")을 줄임. 지원 번호는 지움 |
 | `ieee_article`, `ieee_pdf` | IEEE 논문 페이지(citation_pdf_url 없음)와 getPDF.jsp 응답을 본떠 손으로 만듦(IEEE가 자동화 브라우저를 막아 실제로는 보지 못했다) |
 | `openathens_404`, `openathens_login` | OpenAthens 화면을 본떠 손으로 만듦(실제로는 아직 보지 못했다) |
+| `wiley_blocked` | 실제 응답(서울 세션 시작이 닿은 Wiley `/action/ssostart`, 10.1002/anie.201915233, headless Chromium, HTTP 403 Cloudflare 확인 화면)을 줄임 |
+| `tandf_blocked` | 실제 응답(서울 세션 시작이 닿은 T&F `/action/ssostart`, 10.1080/01621459.2020.1759990, HTTP 403 Cloudflare 확인 화면)을 줄임 |
+| `acs_article` | 실제 응답(서울 세션으로 연 10.1021/jacs.9b11333, 구독 표시 'Subscribed')을 줄임: citation 태그와 앞부분 글만 남김 |
+| `acs_blocked` | 실제 응답(ERICA 세션 시작이 닿은 ACS `/Shibboleth.sso/Login`, 10.1021/acs.iecr.8b05933, HTTP 403 Cloudflare 확인 화면)을 줄임 |
+| `acs_pdf_blocked` | 실제 응답(`acs_article`의 citation_pdf_url, HTTP 403)의 주소·상태에 `acs_blocked`와 같은 꼴의 Cloudflare 화면을 머리로 넣음(그때 머리 전체는 저장하지 않았다) |
+| `acs_pdf` | `acs_article`의 PDF 주소가 PDF를 준다고 보고 손으로 만듦(실제로는 Cloudflare에 막혀 보지 못했다) |
 
 새 출판사(M4)는 `<출판사>_article`, `<출판사>_pdf`처럼 같은 꼴로 더한다.
