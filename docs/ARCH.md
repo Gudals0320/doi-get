@@ -2,7 +2,7 @@
 
 코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다.
 
-코드는 아직 없다. 아래는 개발을 시작할 때 따를 구조이고, 폴더만 만들어 두었다. 파일이 생기면 이 문서를 실제 구조로 고친다.
+지금 있는 것은 뼈대(`cli`, `pipeline`, `config`, `verdict`, `redact`, `fetch/ratelimit`)다. 나머지 파일은 아래 구조대로 마일스톤에서 생긴다.
 
 ## 흐름
 
@@ -19,13 +19,19 @@ DOI
  └─ 출력         사람이 읽는 형식 또는 JSON
 ```
 
+단계는 `pipeline.Stages`에 끼운다: `resolve`(`Resolver`: DOI → `Paper`), `open_access`(`OpenAccessFinder`: `Paper` → 공개 PDF 주소 또는 None), `access`(`CampusAccessor`: `Paper`, 캠퍼스 → `Access`). 단계가 판정을 정해 끝내려면 `StageVerdict`를 던진다. 조립은 `cli.build_stages`가 한다.
+
 판정은 PDF 주소에서 받은 내용의 앞부분(`Content-Type`과 `%PDF` 머리)을 보고 한다. v0는 받은 내용을 파일로 저장하지 않는다.
+
+## 출력
+
+`--json`은 키 열 개를 늘 같은 순서로 낸다: `code`, `doi`, `campus`, `pdf_url`, `publisher`, `journal`, `title`, `reason`, `attempts`(캠퍼스별 `campus`·`code`·`reason`·`url`), `alternatives`. 없는 값은 `null`이나 빈 목록이다. 종료 코드는 `OK`·`OPEN_ACCESS` 0, 그 밖의 판정 1, 잘못된 사용법 2.
 
 ## 학외접속 경로
 
 실제 로그인으로 따라가 확인한 것. 주소 앞부분을 바꾸는 프록시가 아니라 OpenAthens 기관 인증이다. 두 캠퍼스는 같은 계정, 같은 도서관 API를 쓰고 OpenAthens 세션을 어느 지점으로 여느냐만 다르다.
 
-1. 로그인: `POST https://lib.hanyang.ac.kr/pyxis-api/api/login`, JSON `{loginId, password, isFamilyLogin: false, isMobile: false}`. 성공이면 `code`가 `success.loggedIn`이고 `data.accessToken`이 온다. 화면 폼이나 포털 SSO 리디렉션은 없다.
+1. 로그인: `POST https://lib.hanyang.ac.kr/pyxis-api/api/login`, JSON `{loginId, password, isFamilyLogin: false, isMobile: false}`. 성공이면 `code`가 `success.loggedIn`이고 `data.accessToken`이 온다. 틀리면 HTTP 200에 `success: false`, `code`가 `warning.authentication.invalidCredential.expansion`이고, 다섯 번 틀리면 10분 동안 잠긴다. 화면 폼이나 포털 SSO 리디렉션은 없다.
 2. 토큰 쓰기: 요청 머리 `pyxis-auth-token`. 살아 있는지는 `POST /pyxis-api/api/validate`로 본다(`success.loggedIn` 또는 `error.authentication.needLogin`).
 3. OpenAthens 세션 시작: `POST /pyxis-api/<홈페이지 번호>/api/oa-auth`, JSON `{returnUrlType, branchId, returnUrlPath}`. 응답의 `data.data.sessionInitiatorUrl`(`login.openathens.net/account/sso?t=…`)을 브라우저로 열면 그 지점의 OpenAthens 세션이 생긴다.
 
@@ -49,7 +55,7 @@ src/doi_get/
   config.py         config.toml과 사용자 폴더 경로
   resolve.py        DOI 정규화, Crossref 조회
   openaccess.py     Unpaywall 조회
-  institution.py    기관 설정 읽기, 주소 변환 규칙 적용
+  institution.py    기관 설정 읽기(API 주소, 지점 값, 학외접속 주소 규칙)
   institutions/     기관 설정 파일(패키지에 함께 싣는다): hanyang-seoul.toml, hanyang-erica.toml
   auth/
     credentials.py  환경변수 → OS 보안 저장소 순서로 자격증명 읽기
@@ -66,6 +72,7 @@ src/doi_get/
   redact.py         로그·출력 마스킹
 tests/
   fixtures/         저장해 둔 예시 응답(수용 기준 재현용)
+scripts/dev_run.py   개발용 실행(secret-run이 준 이름을 도구가 읽는 환경변수로 옮긴다). 패키지에 싣지 않는다
 docs/               BRIEF, ARCH, PLAN
 ```
 

@@ -4,7 +4,10 @@ dynamic = ["version"]
 description = "DOI 하나로 한양대 기관 인증을 거쳐 논문 PDF에 닿는 명령줄 도구"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+    "keyring>=25.7.0",
+]
 
 [project.scripts]
 doi-get = "doi_get.cli:main"
