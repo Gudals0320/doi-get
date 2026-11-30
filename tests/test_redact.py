@@ -86,3 +86,17 @@ def test_log_filter_args_and_exception(capsys):
     out = buf.getvalue()
     assert "pa55word" not in out and "sid=zz" not in out
     assert "RuntimeError" in out and MASK in out
+
+
+def test_redact_url():
+    from doi_get.redact import redact_url
+
+    url = "https://login.openathens.net/saml/2/sso/x?SAMLRequest=abc%2B&RelayState=r1&keep=1#frag"
+    got = redact_url(url)
+    assert "abc" not in got and "r1" not in got and "frag" not in got
+    assert "SAMLRequest=***" in got and "keep=1" in got
+    assert redact_url("https://login.openathens.net/account/sso?t=one") == (
+        "https://login.openathens.net/account/sso?t=***"
+    )
+    assert redact_url("https://www.nature.com/articles/x") == "https://www.nature.com/articles/x"
+    assert redact_url(None) == ""

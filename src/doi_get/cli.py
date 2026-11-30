@@ -25,7 +25,9 @@ from .auth.credentials import (
 )
 from .auth.library import DEFAULT_TIMEOUT, LibraryClient, LibraryError
 from .auth.session import NO_CREDENTIALS, SAVED_LABELS, TokenStore, check_saved, login_and_save
+from .campus import CampusAccess
 from .config import CAMPUS_LABELS, CAMPUSES, Config, ConfigError, load_config
+from .fetch.browser import BrowserFactory, PlaywrightBrowser
 from .fetch.http import make_client
 from .fetch.ratelimit import RateLimiter
 from .institution import InstitutionError, load_institution
@@ -99,12 +101,24 @@ def build_vault_parser() -> argparse.ArgumentParser:
     return p
 
 
-def build_stages(config: Config, *, transport: httpx.BaseTransport | None = None) -> Stages:
-    """실제 단계를 조립한다. M2·M3가 access를 여기에 끼운다. 시험은 transport를 넣는다."""
-    client = make_client(config, transport=transport)
+def build_stages(
+    config: Config,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    browser: BrowserFactory | None = None,
+) -> Stages:
+    """실제 단계를 조립한다. 시험은 transport(HTTP)와 browser(가짜 브라우저)를 넣는다."""
+    limiter = RateLimiter(config.request_interval)
+    client = make_client(config, transport=transport, limiter=limiter)
+    library_http = httpx.Client(transport=transport, timeout=DEFAULT_TIMEOUT)
+    access = CampusAccess(
+        browser if browser is not None else PlaywrightBrowser(limiter),
+        lambda inst: LibraryClient(inst, client=library_http, limiter=limiter),
+    )
     return Stages(
         resolve=CrossrefResolver(client),
         open_access=UnpaywallFinder(client, config.unpaywall_email),
+        access=access,
     )
 
 

@@ -17,3 +17,9 @@ homepage_id = 2
 branch_id = 9
 return_url_type = "ERICA_PROXY"
 redirector = "https://go.openathens.net/redirector/hanyang.ac.kr?url={url}"
+
+[pages]
+# 학외접속 화면을 알아보는 문구(제목·보이는 글, 대소문자 무시)와 주소 앞부분
+not_found = ["OpenAthens: 404"]
+login = ["OpenAthens: Sign in", "Sign in with your institution"]
+login_urls = ["https://login.openathens.net/", "https://my.openathens.net/"]
