@@ -1,14 +1,12 @@
 # doi-get
 
-DOI 하나를 넣으면 한양대학교 기관 인증(서울 백남학술정보관 → ERICA학술정보관)으로 논문 PDF에 닿는지 확인하는 명령줄 도구.
+DOI 하나를 넣으면 한양대학교 기관 인증(서울 백남학술정보관 → ERICA학술정보관)으로 논문 PDF를 받아 저장하는 명령줄 도구.
 
 - DOI를 Crossref에서 찾아 출판사·저널·제목을 알아낸다.
-- Unpaywall에 공개 버전이 있으면 로그인 없이 그 주소를 알려 준다.
+- Unpaywall에 공개 버전이 있으면 로그인 없이 그 PDF를 받는다. 공개 주소가 PDF를 주지 않으면(안내 페이지, 403 등) 캠퍼스 경로로 넘어간다.
 - 없으면 도서관에 로그인하고 OpenAthens 학외접속으로 출판사 페이지를 열어 PDF 주소를 찾는다. 서울에서 구독하지 않으면 ERICA로 한 번 더 시도한다.
 - 자동화 브라우저를 막는 출판사는 Aside 브라우저가 깔려 있으면 그 브라우저(사용자의 실제 브라우저)로 연다(아래 "실제 브라우저").
-- 결과를 판정 코드 하나와 PDF 주소로 낸다.
-
-v0는 **PDF 파일을 저장하지 않는다.** 판정과 PDF 주소까지만 낸다(PDF 주소가 실제로 PDF를 주는지는 앞부분만 받아 확인하고 버린다). 파일 저장은 v1에서 붙인다.
+- 결과를 판정 코드 하나와 PDF 주소로 내고, `OK`·`OPEN_ACCESS`면 PDF를 파일로 저장한다(아래 "PDF 저장"). `--no-save`를 주면 판정만 한다.
 
 ## 설치
 
@@ -42,7 +40,7 @@ doi-get 10.1038/nature14539
 ## 명령
 
 ```
-doi-get <DOI|doi.org URL> [--campus seoul|erica|auto] [--json] [--verbose]
+doi-get <DOI|doi.org URL> [-o 경로] [--no-save] [--campus seoul|erica|auto] [--json] [--verbose]
 doi-get login --check
 doi-get vault set|clear
 ```
@@ -50,6 +48,8 @@ doi-get vault set|clear
 | 명령·선택 | 뜻 |
 |---|---|
 | `<DOI>` | `10.1038/nature14539` 같은 DOI 또는 `https://doi.org/...` 주소 |
+| `-o`, `--output <경로>` | 저장 자리. 있는 폴더이거나 끝이 `/`·`\`이면 그 폴더 안에 자동 이름으로, 그 밖에는 그 파일 이름으로 저장한다(확장자가 없으면 `.pdf`를 붙인다). 없는 폴더는 만든다 |
+| `--no-save` | PDF를 저장하지 않고 판정만 한다(PDF 주소는 앞부분만 받아 확인하고 버린다) |
 | `--campus auto` | 기본값. 설정의 순서(기본 서울 → ERICA)대로 시도한다. 앞 캠퍼스가 `NOT_SUBSCRIBED`일 때만 다음으로 넘어간다 |
 | `--campus seoul`, `--campus erica` | 그 캠퍼스 하나만 시도한다 |
 | `--json` | 판정 결과를 JSON으로 낸다 |
@@ -63,8 +63,8 @@ doi-get vault set|clear
 
 | 코드 | 뜻 | 함께 보이는 것 |
 |---|---|---|
-| `OK` | PDF 접근 성공 | 어느 캠퍼스를 통했는지와 PDF 주소 |
-| `OPEN_ACCESS` | 인증 없이 받을 수 있음 | 공개 PDF 주소 |
+| `OK` | PDF 접근 성공 | 어느 캠퍼스를 통했는지, PDF 주소, 저장한 파일 경로 |
+| `OPEN_ACCESS` | 인증 없이 받을 수 있음 | 공개 PDF 주소, 저장한 파일 경로 |
 | `NOT_SUBSCRIBED` | 서울과 ERICA 모두 구독하지 않거나 해당 연도가 구독 범위 밖 | 출판사·저널 이름, 시도한 경로, 대안(원문복사서비스, 저자 요청, 오픈 액세스 버전) |
 | `AUTH_FAILED` | 로그인 실패(비밀번호 오류, 계정 잠금, 2단계 인증 요구) | 원인과 `doi-get vault set` 안내 |
 | `BLOCKED` | 봇 차단, 캡차, 출판사의 비정상 접근 차단. 실제 브라우저가 있으면 그것으로도 사람 확인을 넘지 못했을 때 | 직접 열 학외접속 주소(브라우저에서 열고 도서관 계정으로 로그인) |
@@ -77,25 +77,27 @@ doi-get vault set|clear
 
 | 코드 | 언제 |
 |---|---|
-| 0 | `OK`, `OPEN_ACCESS` |
+| 0 | `OK`, `OPEN_ACCESS`(저장했거나 `--no-save`) |
 | 1 | 그 밖의 판정 |
 | 2 | 잘못된 사용법(인자 오류) |
+| 3 | `OK`, `OPEN_ACCESS`인데 PDF를 저장하지 못함(`-o`로 준 파일이 이미 있음, 쓸 수 없는 폴더 등). 판정 코드는 그대로이고 까닭은 `reason`과 "저장하지 못했습니다:" 줄에 있다 |
 
 ## 출력
 
 사람이 읽는 출력:
 
 ```
-$ doi-get 10.1371/journal.pone.0000308
-[OPEN_ACCESS] 인증 없이 받을 수 있는 공개 PDF가 있습니다.
-DOI: 10.1371/journal.pone.0000308
-제목: Sharing Detailed Research Data Is Associated with Increased Citation Rate
-출판사: Public Library of Science (PLoS)
-저널: PLoS ONE
-PDF: https://pmc.ncbi.nlm.nih.gov/articles/PMC1817752/pdf/
+$ doi-get 10.1038/nature14539
+[OK] 서울 경로로 PDF에 접근했습니다.
+DOI: 10.1038/nature14539
+제목: Deep learning
+출판사: Springer Science and Business Media LLC
+저널: Nature
+PDF: https://www.nature.com/articles/nature14539.pdf
+저장: C:\Users\<사용자>\Downloads\Deep learning.pdf
 ```
 
-`--json`은 키 열한 개를 늘 같은 순서로 낸다. 없는 값은 `null`이나 빈 목록이다. 아래는 서울에서는 구독 권유 화면이 나오고 ERICA로 된 경우의 꼴이다.
+`--json`은 키 열두 개를 늘 같은 순서로 낸다. 없는 값은 `null`이나 빈 목록이다. 아래는 서울에서는 구독 권유 화면이 나오고 ERICA로 된 경우의 꼴이다.
 
 ```json
 {
@@ -103,6 +105,7 @@ PDF: https://pmc.ncbi.nlm.nih.gov/articles/PMC1817752/pdf/
   "doi": "10.1038/nature14539",
   "campus": "erica",
   "pdf_url": "https://www.nature.com/articles/nature14539.pdf",
+  "file": "/home/<사용자>/Downloads/Deep learning.pdf",
   "manual_url": null,
   "publisher": "Springer Science and Business Media LLC",
   "journal": "Nature",
@@ -132,9 +135,10 @@ PDF: https://pmc.ncbi.nlm.nih.gov/articles/PMC1817752/pdf/
 | `doi` | 정리한 DOI |
 | `campus` | `OK`일 때 통한 캠퍼스(`seoul`, `erica`) |
 | `pdf_url` | `OK`·`OPEN_ACCESS`일 때 PDF 주소 |
+| `file` | 저장한 PDF 파일 경로. 저장하지 않았거나(`--no-save`, 다른 판정) 저장하지 못했으면 `null` |
 | `manual_url` | `BLOCKED`일 때 사용자가 브라우저로 직접 열 학외접속 주소. 다른 판정에서는 `null` |
 | `publisher`, `journal`, `title` | Crossref에서 가져온 값 |
-| `reason` | 판정 이유 |
+| `reason` | 판정 이유. `OK`·`OPEN_ACCESS`인데 저장하지 못했으면 "PDF를 저장하지 못했습니다: <까닭>" |
 | `attempts` | 캠퍼스별 시도(`campus`, `code`, `reason`, `url`) |
 | `alternatives` | `NOT_SUBSCRIBED`일 때 대안 |
 
@@ -149,7 +153,7 @@ unpaywall_email = "you@example.com" # Unpaywall이 요청마다 받는 연락 �
 request_interval = [3, 5]           # 바깥 요청 사이 간격(초, [최소, 최대])
 fallback_browser = "auto"           # 차단 대체 경로의 실제 브라우저: "auto", "aside", "none"
 challenge_popup = true              # 사람 확인 화면을 마우스 옆 새 작은 브라우저 창으로 띄울지
-# download_dir = "~/Papers"         # v1에서 쓴다. 지금은 읽기만 하고 쓰지 않는다
+# download_dir = "~/Papers"         # PDF를 저장할 폴더(-o가 없을 때). 없으면 OS의 다운로드 폴더
 ```
 
 | 키 | 기본값 | 꼴 |
@@ -158,7 +162,7 @@ challenge_popup = true              # 사람 확인 화면을 마우스 옆 새 
 | `open_access` | `true` | `true` 또는 `false` |
 | `unpaywall_email` | 없음 | 이메일 주소 문자열 |
 | `request_interval` | `[3, 5]` | 숫자 두 개, 0 이상, 최소 ≤ 최대 |
-| `download_dir` | 없음 | 폴더 경로 문자열(`~` 쓸 수 있음). v1용 |
+| `download_dir` | 없음(OS의 다운로드 폴더) | 폴더 경로 문자열(`~` 쓸 수 있음). `-o`가 없을 때 PDF를 이 폴더에 저장한다. 없는 폴더는 만든다 |
 | `fallback_browser` | `"auto"` | `"auto"`(`aside` 명령이 있으면 쓴다), `"aside"`(없으면 경고하고 없이 간다), `"none"`(쓰지 않는다) |
 | `challenge_popup` | `true` | `true` 또는 `false`. 사람 확인 화면을 마우스 옆 새 작은 Aside 창으로 띄워 맨 앞에 두고, 끝나면 그 창만 닫는다(Windows에서만). 사용자의 Aside 창은 옮기지 않는다 |
 
@@ -176,9 +180,20 @@ challenge_popup = true              # 사람 확인 화면을 마우스 옆 새 
 | 아이디·비밀번호 | OS 보안 저장소(Windows 자격 증명 관리자, macOS 키체인, Linux Secret Service). 서비스 이름 `doi-get`. `doi-get vault set`으로 넣고 `vault clear`로 지운다 |
 | 도서관 세션(로그인 토큰) | 설정 폴더 아래 `session/library-token.json`. Windows 밖에서는 소유자만 읽게 권한을 둔다. 살아 있으면 다음 실행에서 다시 로그인하지 않고, 만료됐으면 저장한 자격증명으로 한 번 다시 로그인한다 |
 | 출판사 쿠키 | 창 없는 브라우저는 저장하지 않는다(캠퍼스마다 새 컨텍스트를 열고 끝나면 닫는다). 실제 브라우저(Aside)로 연 출판사의 쿠키는 그 브라우저 프로필에 남는다 |
-| PDF | 저장하지 않는다(v0) |
+| PDF | `-o` > 설정 `download_dir` > OS의 다운로드 폴더(아래 "PDF 저장"). `--no-save`면 저장하지 않는다 |
 
 로그와 출력에는 비밀번호, 토큰, 쿠키, OpenAthens 세션 시작 주소의 일회용 값을 가려서(`***`) 남긴다. 결과의 `pdf_url`은 열 수 있게 출판사 파일 주소의 서명 값(Elsevier의 `md5`·`pid` 같은)을 그대로 두고, 로그에서만 가린다.
+
+## PDF 저장
+
+`OK`·`OPEN_ACCESS`면 PDF를 파일로 저장한다. `--no-save`를 주면 저장하지 않고 판정만 한다.
+
+- 자리: 명령줄 `-o` > 설정 `download_dir` > OS의 다운로드 폴더. OS의 다운로드 폴더는 Windows에서는 알려진 폴더(사용자가 옮겼으면 옮긴 자리, 못 찾으면 `~\Downloads`), macOS는 `~/Downloads`, Linux는 `xdg-user-dir DOWNLOAD`(정해 두지 않았으면 `~/Downloads`).
+- `-o`가 있는 폴더이거나 끝이 `/`·`\`이면 그 폴더 안에 자동 이름으로, 그 밖에는 그 파일 이름으로 저장한다. 확장자가 없으면 `.pdf`를 붙인다. 없는 폴더는 만든다.
+- 자동 이름: 논문 제목(Crossref)으로 짓는다. 파일 이름에 못 쓰는 글자(`< > : " / \ | ? *`, 제어 문자)는 빈칸으로 바꾸고, 앞뒤 점과 빈칸을 떼고, 길면 120자 안에서 낱말 경계로 자른다. Windows 예약 이름(`CON`, `NUL`, `COM1` 같은)은 뒤에 `_`를 붙인다. 제목이 없으면 DOI로 짓는다(`/`는 `_`). 같은 이름이 있으면 `이름 (2).pdf`처럼 번호를 붙인다.
+- 이미 있는 파일은 덮어쓰지 않는다. `-o`로 준 파일이 이미 있으면 PDF를 받지 않고(판정만 한다) 종료 코드 3과 함께 무엇이 있는지 알린다.
+- 받은 내용은 `Content-Type: application/pdf`이고 `%PDF`로 시작해야 저장한다. 저장 폴더에 임시 파일(`.doi-get-….part`)로 쓰고 `%PDF`를 다시 확인한 뒤 이름을 바꿔 완성하므로, 도중에 끊기거나 PDF가 아니면 파일이 남지 않는다. 200MB보다 큰 PDF는 저장하지 않는다.
+- 출판사에는 PDF를 한 번만 요청한다. 창 없는 브라우저는 판정에 쓰는 같은 응답을 저장한다. 실제 브라우저(Aside)는 PDF를 띄운 탭 안에서 한 번 받아 그 내용으로 판정하고 저장한다(브라우저의 내려받기를 쓰지 않아 사용자의 다운로드 폴더에 사본이 생기지 않는다). 공개 PDF는 HTTP로 한 번 받는다.
 
 ## 되는 출판사와 안 되는 출판사
 

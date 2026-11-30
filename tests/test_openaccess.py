@@ -15,6 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 EMAIL = "reader@example.invalid"  # 시험용, 실제로 보내지 않는다
 BEST = "https://example.org/articles/oa-best.pdf"
 OTHER = "https://repository.example.edu/bitstream/oa-other.pdf"
+FAKE_PDF = b"%PDF-1.4\n% fake\n"  # 몇 바이트짜리 가짜 PDF
 UNPAYWALL = {
     "10.5555/oa-best": "oa_best_pdf.json",
     "10.5555/oa-other": "oa_other_pdf.json",
@@ -117,6 +118,8 @@ def handler_all(req):
         data = json.loads((FIXTURES / "crossref" / "nature14539.json").read_bytes())
         data["message"]["DOI"] = req.url.path.removeprefix("/works/")
         return httpx.Response(200, json=data)
+    if str(req.url) == BEST:
+        return httpx.Response(200, content=FAKE_PDF, headers={"content-type": "application/pdf"})
     return unpaywall(req)
 
 
@@ -129,7 +132,7 @@ def run_cli(argv, capsys, monkeypatch, tmp_path, email=EMAIL):
     real = cli.build_stages
     accessed = []
 
-    def access(paper, campus):
+    def access(paper, campus, **kw):
         from doi_get.pipeline import Access
         from doi_get.verdict import Code
 

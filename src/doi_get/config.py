@@ -26,7 +26,7 @@ class Config:
     open_access: bool = True
     unpaywall_email: str | None = None
     request_interval: tuple[float, float] = (3.0, 5.0)  # 초, (최소, 최대)
-    download_dir: Path | None = None  # v1에서 쓴다
+    download_dir: Path | None = None  # PDF 저장 폴더(-o가 없을 때). 없으면 OS의 다운로드 폴더
     fallback_browser: str = "auto"  # 차단 대체 경로의 실제 브라우저(auto: 있으면 쓴다, none: 끈다)
     challenge_popup: bool = True  # 사람 확인 동안 실제 브라우저 창을 마우스 옆 작은 창으로 옮긴다
 

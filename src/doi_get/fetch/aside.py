@@ -11,6 +11,7 @@ Playwright 꼴 자바스크립트 실행기)을 캠퍼스마다 하나 띄워 �
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import queue
@@ -22,12 +23,21 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from ..judge import PDF_TYPE, is_challenge
 from ..redact import redact, redact_url
-from .browser import DOWNLOAD, BrowserError, BrowserUnavailable, PageSnapshot, PdfProbe
+from .browser import (
+    DOWNLOAD,
+    MAX_PDF_BYTES,
+    BrowserError,
+    BrowserUnavailable,
+    PageSnapshot,
+    PdfProbe,
+    too_big,
+)
 from .ratelimit import RateLimiter
 from .window import ChallengeWindow
 
@@ -44,6 +54,7 @@ START_TIMEOUT_S = 30.0
 TEXT_LIMIT = 200_000
 HTML_LIMIT = 3_000_000
 HEAD_BYTES = 1_024  # PDF 확인에 받는 앞부분
+CHUNK_BYTES = 1024 * 1024  # PDF 전체를 탭에서 넘겨받는 한 번의 크기(base64로 넘긴다)
 MARK = "DOIGET:"
 FIND_MS = 15_000  # 띄운 앞쪽 탭을 찾는 최대 시간
 # 끝의 \a는 터미널 벨: 사용자가 다른 창에 있어도 알아채게 한다
@@ -187,6 +198,47 @@ globalThis.__dgHead = async (n) => __dg.tab.evaluate(async (n) => {
     return {status: res.status, content_type: res.headers.get("content-type"), head: s};
   } catch (e) { return {fetch_error: String(e)}; }
 }, n);
+globalThis.__dgGrab = async (max, n) => __dg.tab.evaluate(async ([max, n]) => {
+  try {
+    const res = await fetch(location.href, {credentials: "include", cache: "force-cache"});
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    let big = false;
+    let head = "";
+    while (true) {
+      const step = await reader.read();
+      if (step.done) { break; }
+      const v = step.value;
+      for (let i = 0; i < v.length && head.length < n; i++) { head += String.fromCharCode(v[i]); }
+      got += v.length;
+      if (got > max) { big = true; try { await reader.cancel(); } catch (e) {} break; }
+      parts.push(v);
+    }
+    let buf = null;
+    if (!big) {
+      buf = new Uint8Array(got);
+      let at = 0;
+      for (const p of parts) { buf.set(p, at); at += p.length; }
+    }
+    window.__dgBuf = buf;
+    const ent = performance.getEntriesByName(res.url || location.href, "resource").pop();
+    return {
+      status: res.status, content_type: res.headers.get("content-type"), head: head,
+      size: got, too_big: big, cached: ent ? ent.transferSize === 0 : null
+    };
+  } catch (e) { return {fetch_error: String(e)}; }
+}, [max, n]);
+globalThis.__dgChunk = async (at, n) => __dg.tab.evaluate(([at, n]) => {
+  const b = window.__dgBuf;
+  if (!b) { return {missing: true}; }
+  const part = b.subarray(at, Math.min(at + n, b.length));
+  let s = "";
+  for (let i = 0; i < part.length; i += 32768) {
+    s += String.fromCharCode.apply(null, part.subarray(i, i + 32768));
+  }
+  return {data: btoa(s), n: part.length};
+}, [at, n]);
 globalThis.__dgFind = async (url, ms) => {
   const want = new URL(url);
   const known = new Set(__dg.known.map((t) => t.targetId));
@@ -239,6 +291,9 @@ _OPS = {
         "__dgOut(await __dgRead(__dg.tab, true, {text}, {html}));"
     ),
     "head": "__dgOut(await __dgHead({bytes}));",
+    # 탭 안의 fetch 한 번으로 PDF 전체를 받아 탭에 두고(판정용 앞부분도 준다), chunk로 넘긴다
+    "grab": "__dgOut(await __dgGrab({max}, {bytes}));",
+    "chunk": "__dgOut(await __dgChunk({at}, {n}));",
     "close": "await __dgClose(); __dgOut({{closed: true}});",
     # 앞쪽 탭: 띄우기 전 탭 목록을 적고(mark), 띄운 뒤 새 창에 생긴 그 주소의 탭을 붙인다(front)
     "mark": (
@@ -276,6 +331,9 @@ _DEFAULTS = {
     "html": HTML_LIMIT,
     "ms": POLL_MS,
     "bytes": HEAD_BYTES,
+    "max": MAX_PDF_BYTES,
+    "n": CHUNK_BYTES,
+    "at": 0,
     "widget": WIDGET,
     "find": FIND_MS,
 }
@@ -627,23 +685,33 @@ class AsideSession:
         )
         return snap
 
-    def probe_pdf(self, url: str) -> PdfProbe:
+    def probe_pdf(self, url: str, *, keep: bool = False) -> PdfProbe:
         """PDF 주소를 탭으로 연다. PDF 문서로 뜨면 그 탭 안에서 앞부분을 받아 본다.
 
-        브라우저 밖 요청(Aside의 fetch)은 출판사가 막으므로 쓰지 않는다.
+        keep이면 앞부분 대신 그 탭 안의 fetch 한 번으로 전체를 받아(브라우저 캐시에 있으면 그것을
+        쓴다) 판정과 저장에 함께 쓴다. 내용은 그 탭에 두었다가 base64 조각으로 넘겨받는다.
+        브라우저 밖 요청(Aside의 fetch)은 출판사가 막으므로 쓰지 않고, 파일 내려받기도 쓰지 않는다.
         """
         log.debug("%s PDF 확인 %s", LABEL, redact_url(url))
+        body: bytes | None = None
+        body_error: str | None = None
         with self._limiter.slot(url):
             try:
                 data = self._open_through_check(url)
                 head: dict[str, Any] | None = None
                 if _is_pdf_type(data.get("content_type")):
-                    head = self._repl.call("head")
+                    if keep:
+                        head = self._repl.call("grab")
+                        body, body_error = self._take_body(head)
+                    else:
+                        head = self._repl.call("head")
             except BrowserError as e:
                 raise BrowserError(_hide(str(e), url)) from None
             finally:
                 self._close_tab()
         probe = _probe(data, head, url)
+        if keep:
+            probe = replace(probe, body=body, body_error=body_error)
         log.debug(
             "%s PDF 확인 끝 %s (HTTP %s, %s, 머리 %r%s)",
             LABEL,
@@ -654,6 +722,37 @@ class AsideSession:
             "" if probe.head_read else ", 앞부분을 읽지 못함",
         )
         return probe
+
+    def _take_body(self, got: dict[str, Any]) -> tuple[bytes | None, str | None]:
+        """grab으로 탭에 둔 PDF를 조각으로 넘겨받는다. PDF가 아니면 넘겨받지 않는다."""
+        if got.get("fetch_error"):
+            return None, f"탭 안에서 PDF를 받지 못했습니다({redact(str(got['fetch_error']))[:200]})"
+        size = got.get("size")
+        if not isinstance(size, int):
+            return None, "탭 안에서 받은 PDF의 크기를 알 수 없습니다"
+        if got.get("too_big"):
+            return None, too_big(size)
+        head = str(got.get("head") or "").encode("latin-1", errors="replace")
+        if not (_is_pdf_type(got.get("content_type")) and head.lstrip()[:4] == b"%PDF"):
+            return None, None  # 판정에서 PDF가 아니라고 본다
+        log.debug(
+            "%s 탭 안에서 PDF %d바이트를 받았습니다(브라우저 캐시 %s)",
+            LABEL,
+            size,
+            got.get("cached"),
+        )
+        out = bytearray()
+        while len(out) < size:
+            part = self._repl.call("chunk", at=len(out), n=CHUNK_BYTES)
+            if part.get("missing") or not isinstance(part.get("data"), str):
+                return None, "탭에 둔 PDF를 넘겨받지 못했습니다"
+            piece = base64.b64decode(part["data"])
+            if not piece:
+                break
+            out += piece
+        if len(out) != size:
+            return None, f"PDF를 다 넘겨받지 못했습니다({len(out)}/{size}바이트)"
+        return bytes(out), None
 
 
 def _probe(data: dict[str, Any], head: dict[str, Any] | None, asked: str = "") -> PdfProbe:

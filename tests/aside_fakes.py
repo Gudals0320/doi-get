@@ -1,6 +1,7 @@
 """가짜 Aside: AsideSession이 부르는 동작(open, poll, read, head, mark, front, show, fpoll,
 close)에 답한다."""
 
+import base64
 import json
 
 from browser_fakes import PAGES
@@ -53,6 +54,7 @@ class FakeRepl:
             "fpoll": list(fpoll),
         }
         self.calls = []
+        self.grabbed = {}
         self.closed = False
         self.trail = trail  # 창 층과 함께 쓰는 호출 기록
         self.on_front = on_front  # front에 답하기 전에 부른다(새 창 제목 바꾸기 등)
@@ -69,6 +71,21 @@ class FakeRepl:
             return {"active": True, "visible": True, "frames": 1, "shown": True}
         if op == "front" and self.on_front is not None:
             self.on_front()
+        if op == "chunk":
+            data = self.grabbed.get("head", "").encode("latin-1")
+            part = data[args["at"] : args["at"] + args["n"]]
+            return {"data": base64.b64encode(part).decode("ascii"), "n": len(part)}
+        if op == "grab":
+            # 전체 받기는 앞부분 각본(head)을 그대로 전체로 친다
+            item = self.queues["head"].pop(0) if self.queues["head"] else None
+            if item is None:
+                raise AssertionError("각본에 없는 grab")
+            if isinstance(item, BaseException):
+                raise item
+            if "head" in item and "size" not in item:
+                item = {**item, "size": len(item["head"].encode("latin-1")), "too_big": False}
+            self.grabbed = item
+            return item
         queue = self.queues[op]
         if not queue:
             raise AssertionError(f"각본에 없는 {op}")
