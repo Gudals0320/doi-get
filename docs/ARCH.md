@@ -48,10 +48,12 @@ DOI
    |---|---|---|
    | Nature 계열 | 끝까지 됨 | 페이지에 `citation_pdf_url`, 그 주소가 `application/pdf`와 `%PDF`로 응답. 구독하지 않는 저널은 구매 권유 글 |
    | Springer(link.springer.com) | 끝까지 됨 | Crossref의 `link.springer.com/<DOI>`를 `/article/<DOI>`(책의 장은 `/chapter/<DOI>`)로 바꿔 넘긴다. 구독하지 않으면 "This is a preview of subscription content" |
-   | Elsevier(ScienceDirect) | 차단 | 논문 주소에서 403 안내 화면. 창 있는 브라우저와 실제 브라우저에는 Cloudflare 사람 확인(체크박스) |
+   | Elsevier(ScienceDirect) | 차단 | 논문 주소에서 403 안내 화면. 창 있는 브라우저와 실제 브라우저에는 Cloudflare 사람 확인(체크박스). 실제 브라우저(Aside)에서 사람이 한 번 누르면 논문 페이지("Brought to you by: Hanyang University")가 열리고, 페이지의 `pdfft` 주소가 `pdf.sciencedirectassets.com`의 `application/pdf`로 간다 |
    | IEEE Xplore | 차단 | `/servlet/wayf.jsp`에서 HTTP 418 "Unusual Traffic Detected" |
    | Wiley, Taylor & Francis | 차단 | `/action/ssostart`에서 Cloudflare 확인 화면(HTTP 403, 제목 "Just a moment...") |
    | ACS | 차단 | 논문 페이지(`citation_pdf_url` 있음)까지는 열리고 PDF 주소에서 Cloudflare 확인 화면 |
+
+   실제 브라우저에서도 브라우저 밖 요청(Aside의 `fetch`)으로 PDF 주소를 받으면 403이 난다. PDF 확인은 탭으로 열어서 한다.
 
    redirector는 위 출판사의 논문 주소를 받고 `doi.org` 주소는 받지 않는다(출판사 주소로 바꿔서 넘겨야 한다). 차단된 곳의 논문 페이지·PDF 규칙과 구독 권유 문구는 실제 화면으로 확인하지 못한 것이다.
 
