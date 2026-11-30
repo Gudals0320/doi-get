@@ -8,10 +8,15 @@ import sys
 from collections.abc import Sequence
 from typing import NoReturn
 
+import httpx
+
 from . import __version__
 from .config import CAMPUS_LABELS, CAMPUSES, Config, ConfigError, load_config
+from .fetch.http import make_client
+from .openaccess import UnpaywallFinder
 from .pipeline import Stages, run
 from .redact import RedactFilter
+from .resolve import CrossrefResolver
 from .verdict import Code, Result, exit_code, render_text, to_json
 
 USAGE_ERROR = 2
@@ -78,9 +83,13 @@ def build_vault_parser() -> argparse.ArgumentParser:
     return p
 
 
-def build_stages(config: Config) -> Stages:
-    """실제 단계를 조립한다. M1·M2·M3가 resolve·open_access·access를 여기에 끼운다."""
-    return Stages()
+def build_stages(config: Config, *, transport: httpx.BaseTransport | None = None) -> Stages:
+    """실제 단계를 조립한다. M2·M3가 access를 여기에 끼운다. 시험은 transport를 넣는다."""
+    client = make_client(config, transport=transport)
+    return Stages(
+        resolve=CrossrefResolver(client),
+        open_access=UnpaywallFinder(client, config.unpaywall_email),
+    )
 
 
 def setup_logging(verbose: bool) -> None:

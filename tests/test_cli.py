@@ -21,7 +21,10 @@ def test_help(capsys):
     assert "login --check" in out and "vault set|clear" in out
 
 
-def test_json_not_implemented(capsys):
+def test_json_not_implemented(capsys, monkeypatch):
+    from doi_get.pipeline import Stages
+
+    monkeypatch.setattr(cli, "build_stages", lambda cfg: Stages())
     code, out, _ = run(["10.1000/xyz", "--json"], capsys)
     assert code == 1
     data = json.loads(out)
@@ -31,7 +34,10 @@ def test_json_not_implemented(capsys):
     assert data["attempts"] == [] and data["alternatives"] == []
 
 
-def test_text_output(capsys):
+def test_text_output(capsys, monkeypatch):
+    from doi_get.pipeline import Stages
+
+    monkeypatch.setattr(cli, "build_stages", lambda cfg: Stages())
     code, out, _ = run(["10.1000/xyz", "--campus", "erica"], capsys)
     assert code == 1
     assert out.startswith("[ERROR]") and "아직 구현되지 않음" in out
