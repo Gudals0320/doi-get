@@ -9,23 +9,26 @@
 ```
 DOI
  └─ resolve      표준 DOI 형식으로 정리, Crossref에서 출판사·저널·제목
- └─ openaccess   Unpaywall에 공개 버전이 있으면 여기서 OPEN_ACCESS (설정으로 끌 수 있음)
+ └─ openaccess   Unpaywall에 공개 버전이 있으면 그 PDF를 받아 OPEN_ACCESS. PDF를 주지 않으면 캠퍼스로 (설정으로 끌 수 있음)
  └─ 캠퍼스마다 (--campus auto면 서울 → ERICA)
      ├─ auth      도서관 토큰이 살아 있으면 쓰고, 만료됐으면 로그인 API. 그 캠퍼스 지점으로 OpenAthens 세션을 연다
      ├─ institution  논문 주소를 학외접속 주소(redirector)로 변환
      ├─ fetch     브라우저로 논문 페이지 열기. 자동화를 막는 출판사는 실제 브라우저로, 창 없는 브라우저가 막히면 실제 브라우저로 한 번 더(사람 확인은 사용자가 누를 때까지 기다린다)
      ├─ locate    citation_pdf_url 태그 → 출판사별 규칙으로 PDF 주소 찾기
      └─ verdict   판정. 서울이 NOT_SUBSCRIBED일 때만 ERICA로 넘어가고, 그 밖의 결과는 바로 낸다
+ └─ save         OK·OPEN_ACCESS면 판정에 쓴 응답의 PDF 전체를 파일로 저장(--no-save면 하지 않음)
  └─ 출력         사람이 읽는 형식 또는 JSON
 ```
 
 단계는 `pipeline.Stages`에 끼운다: `resolve`(`Resolver`: DOI → `Paper`), `open_access`(`OpenAccessFinder`: `Paper` → 공개 PDF 주소 또는 None), `access`(`CampusAccessor`: `Paper`, 캠퍼스 → `Access`). 단계가 판정을 정해 끝내려면 `StageVerdict`를 던진다. 조립은 `cli.build_stages`가 한다.
 
-판정은 PDF 주소에서 받은 내용의 앞부분(`Content-Type`과 `%PDF` 머리)을 보고 한다. v0는 받은 내용을 파일로 저장하지 않는다.
+공개 PDF 받기는 `download`(`PdfDownloader`: 주소 → PDF 바이트, 아니면 `NotPdf`)다. 저장은 단계가 아니라 `run(saver=)`로 넘긴다(`Saver`: `check`·`save`, 실패는 `SaveFailed`). saver가 있으면 `CampusAccessor`를 `keep_pdf=True`로 불러 `Access.pdf`에 PDF 전체를 받는다.
+
+판정은 PDF 주소에서 받은 내용의 앞부분(`Content-Type`과 `%PDF` 머리)을 보고 한다. 저장할 때는 같은 요청으로 전체를 받아 판정과 저장에 함께 쓰고, `--no-save`면 앞부분만 보고 버린다.
 
 ## 출력
 
-`--json`은 키 열한 개를 늘 같은 순서로 낸다: `code`, `doi`, `campus`, `pdf_url`, `manual_url`, `publisher`, `journal`, `title`, `reason`, `attempts`(캠퍼스별 `campus`·`code`·`reason`·`url`), `alternatives`. `manual_url`은 `BLOCKED`일 때 사용자가 브라우저로 직접 열 학외접속 주소이고 다른 판정에서는 `null`이다. 없는 값은 `null`이나 빈 목록이다. 종료 코드는 `OK`·`OPEN_ACCESS` 0, 그 밖의 판정 1, 잘못된 사용법 2.
+`--json`은 키 열두 개를 늘 같은 순서로 낸다: `code`, `doi`, `campus`, `pdf_url`, `file`, `manual_url`, `publisher`, `journal`, `title`, `reason`, `attempts`(캠퍼스별 `campus`·`code`·`reason`·`url`), `alternatives`. `file`은 저장한 PDF 경로이고 저장하지 않았거나 못 했으면 `null`이다. `manual_url`은 `BLOCKED`일 때 사용자가 브라우저로 직접 열 학외접속 주소이고 다른 판정에서는 `null`이다. 없는 값은 `null`이나 빈 목록이다. 종료 코드는 `OK`·`OPEN_ACCESS` 0(저장만 실패했으면 3, 까닭은 `reason`), 그 밖의 판정 1, 잘못된 사용법 2.
 
 ## 학외접속 경로
 
@@ -54,7 +57,7 @@ DOI
    | ACS | 논문 페이지까지 열리고 PDF 주소에서 Cloudflare | 됨. PDF 주소에서 확인 화면이 뜨기도 한다 | `citation_pdf_url` |
    | Taylor & Francis | `/action/ssostart`에서 Cloudflare | 됨 | 태그가 없다. `/doi/pdf/<DOI>`. `?download=true`를 붙이면 파일 내려받기로 바뀐다 |
 
-   실제 브라우저에서도 브라우저 밖 요청(Aside의 `fetch`)으로 PDF 주소를 받으면 403이 난다. PDF 확인은 탭으로 열고 그 탭 안에서 앞부분을 받는다. 파일 내려받기로 열리는 주소는 쓰지 않는다(Aside에서는 내려받기를 취소해도 파일이 저장된다).
+   실제 브라우저에서도 브라우저 밖 요청(Aside의 `fetch`)으로 PDF 주소를 받으면 403이 난다. PDF 확인은 탭으로 열고 그 탭 안에서 앞부분을 받는다. 저장할 때는 그 탭 안의 요청 한 번으로 전체를 받아 조각으로 넘겨받는다(출판사에는 탭 열기와 이 요청 두 번이 간다. 저장하지 않을 때의 앞부분 요청을 대신하므로 늘지 않는다). 파일 내려받기로 열리는 주소는 쓰지 않는다(Aside에서는 내려받기를 취소해도 파일이 저장된다).
 
    사람 확인이 뜬 실제 실행에서 끝까지 확인했다(ScienceDirect, 세션 시작 뒤 논문 주소에서 확인 화면): 새 작은 창에 체크박스가 보였고, 사용자가 직접 누르자 창이 닫히고, 논문 페이지와 PDF(`%PDF`)까지 가서 `OK`.
 
@@ -70,10 +73,11 @@ DOI
 
 ```
 src/doi_get/
-  cli.py            명령 진입: doi-get <DOI>, login --check, vault set|clear, --campus·--json·--verbose
+  cli.py            명령 진입: doi-get <DOI>, login --check, vault set|clear, -o·--no-save·--campus·--json·--verbose
   pipeline.py       위 흐름을 캠퍼스 순서대로 돌린다
   campus.py         한 캠퍼스 시도: 토큰 → OpenAthens 세션 → 논문 열기 → PDF 찾기 → 판정
   config.py         config.toml과 사용자 폴더 경로
+  save.py           PDF 저장: 자리 정하기(-o > download_dir > OS 다운로드 폴더), 이름 짓기(`file_stem` 하나에 모음), 임시 파일에 쓰고 %PDF 확인 뒤 이름 바꾸기(덮어쓰지 않음)
   resolve.py        DOI 정규화(`normalize_doi`), Crossref 조회(`CrossrefResolver`)
   openaccess.py     Unpaywall 조회(`UnpaywallFinder`). 이메일 설정이 없거나 요청이 실패하면 건너뛴다
   institution.py    기관 설정 읽기(API 주소, 지점 값, 학외접속 주소 규칙)
@@ -99,6 +103,7 @@ tests/
   fixtures/         저장해 둔 예시 응답(crossref, unpaywall, library, pages)
   browser_fakes.py, aside_fakes.py, library_fakes.py   가짜 브라우저·가짜 Aside·가짜 도서관 서버
   test_acceptance.py   BRIEF의 v0 수용 기준 여섯 가지를 cli까지
+  test_save.py, test_save_cli.py   PDF 저장(자리, 이름, 덮어쓰지 않기, 오픈 액세스가 PDF가 아닐 때)
 scripts/dev_run.py   개발용 실행(secret-run이 준 이름을 도구가 읽는 환경변수로 옮긴다). 패키지에 싣지 않는다
 docs/               BRIEF, ARCH, PLAN
 ```
@@ -109,3 +114,4 @@ docs/               BRIEF, ARCH, PLAN
 - 출판사마다 다른 것은 `publishers/`에만 둔다.
 - 자격증명은 `auth/credentials.py`만 읽고, 쿠키 파일은 `auth/session.py`만 읽고 쓴다. 둘 다 리포 밖(OS 보안 저장소, 사용자 설정 폴더)에 있다.
 - 바깥으로 나가는 요청은 모두 `fetch/`를 거쳐 속도 제한을 받는다.
+- PDF 파일은 `save.py`만 쓴다. 시험은 `save.downloads_dir`을 임시 폴더로 바꿔 실제 다운로드 폴더에 쓰지 않는다.
